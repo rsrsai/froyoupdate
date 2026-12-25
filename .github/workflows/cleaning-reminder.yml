@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       send:
-        description: Send the email (leave off for a dry run that only shows the text)
+        description: Send the emails (leave off for a dry run that only shows the text)
         type: boolean
         default: false
 
@@ -26,12 +26,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Write the reminder
+      - name: Write the reminders
         run: |
-          python3 scripts/cleaning_reminder.py --json > "$RUNNER_TEMP/reminder.json"
-          jq -r '"## \(.title)\n\n\(.body)"' "$RUNNER_TEMP/reminder.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/cleaning_reminder.py --json > "$RUNNER_TEMP/reminders.json"
+          jq -r '.[] | "## \(.subject)\n\nTo: \(.to)\n\n\(.body)"' "$RUNNER_TEMP/reminders.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Email the reminder
+      - name: Email the reminders
         if: github.event_name == 'schedule' || inputs.send
         env:
           MAIL_HOST: ${{ vars.MAIL_HOST }}
@@ -43,4 +43,4 @@ jobs:
             echo "::notice::Not sent, because email is not set up yet. See docs/reminder.md."
             exit 0
           fi
-          python3 scripts/send_reminder.py < "$RUNNER_TEMP/reminder.json"
+          python3 scripts/send_reminder.py < "$RUNNER_TEMP/reminders.json"

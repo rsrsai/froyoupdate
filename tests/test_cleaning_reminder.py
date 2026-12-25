@@ -6,7 +6,9 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from cleaning_reminder import build_reminder  # noqa: E402
+from cleaning_reminder import build_reminders  # noqa: E402
+
+FRIDAY = date(2026, 12, 25)
 
 
 class ReminderTest(unittest.TestCase):
@@ -15,34 +17,43 @@ class ReminderTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
         self.write("machines", {"machines": [{"id": f"m{i}", "name": f"Machine {i}"} for i in (1, 2, 3)]})
-        self.write("people", {"people": [{"id": f"p{i}", "name": f"Person {i}"} for i in (1, 2, 3, 4)]})
-        self.rotation = {"timezone": "UTC", "startWeek": "2026-12-07",
-                         "machineOrder": ["m1", "m2", "m3"], "personOrder": ["p1", "p2", "p3", "p4"]}
-        self.write("rotation", self.rotation)
+        self.write("people", {"people": [{"id": f"p{i}", "name": f"Person {i}"} for i in (1, 2)]})
 
     def write(self, name, value):
         (self.data / f"{name}.json").write_text(json.dumps(value))
 
-    def title(self, day):
-        return build_reminder(self.data, date.fromisoformat(day))["title"]
+    def reminders(self, *entries, week="2026-12-28", today=FRIDAY):
+        self.write("schedule", {"timezone": "America/New_York", "weeks": {week: list(entries)}})
+        return build_reminders(self.data, today)
+
+    def test_one_email_per_person_with_all_their_machines(self):
+        messages = self.reminders({"machine": "m1", "person": "p1"}, {"machine": "m2", "person": "p2"},
+                                  {"machine": "m3", "person": "p1"})
+        self.assertEqual([m["to"] for m in messages], ["p1", "p2"])
+        self.assertIn("Person 1 cleans Machine 1 and Machine 3.", messages[0]["body"])
+        self.assertIn("Person 2 cleans Machine 2.", messages[1]["body"])
+
+    def test_machine_without_a_person_goes_to_the_organizer(self):
+        messages = self.reminders({"machine": "m1", "person": "p1"}, {"machine": "m2"})
+        self.assertEqual([m["to"] for m in messages], ["p1", "organizer"])
+        self.assertIn("Machine 2 should be cleaned, but nobody is assigned", messages[1]["body"])
+        self.assertNotIn("Machine 1", messages[1]["body"])
+
+    def test_undecided_week_goes_to_the_organizer(self):
+        for messages in (self.reminders(), self.reminders(week="2027-03-22")):
+            self.assertEqual([m["to"] for m in messages], ["organizer"])
+            self.assertIn("No machines are chosen", messages[0]["body"])
 
     def test_every_day_of_a_week_points_at_the_next_monday(self):
-        for day in ("2026-12-21", "2026-12-25", "2026-12-27"):
-            self.assertEqual(self.title(day),
-                             "Cleaning reminder for the week of 2026-12-28: Person 4, Machine 1")
-        self.assertIn("2027-01-04: Person 1, Machine 2", self.title("2026-12-28"))
+        entry = {"machine": "m1", "person": "p1"}
+        for day in (21, 25, 27):
+            self.assertEqual(self.reminders(entry, today=date(2026, 12, day))[0]["to"], "p1")
+        self.assertEqual(self.reminders(entry, today=date(2026, 12, 28))[0]["to"], "organizer")
 
-    def test_start_week_and_before_it(self):
-        self.assertIn("2026-12-07: Person 1, Machine 1", self.title("2026-12-04"))
-        with self.assertRaisesRegex(ValueError, "rotation starts"):
-            self.title("2026-11-27")
-
-    def test_unknown_id_and_placeholder(self):
-        self.write("rotation", {**self.rotation, "placeholder": True})
-        self.assertIn("placeholder data", build_reminder(self.data, date(2026, 12, 25))["body"])
-        self.write("rotation", {**self.rotation, "machineOrder": ["gone"]})
-        with self.assertRaisesRegex(ValueError, "gone"):
-            self.title("2026-12-25")
+    def test_unknown_id(self):
+        for entry in ({"machine": "gone", "person": "p1"}, {"machine": "m1", "person": "gone"}):
+            with self.assertRaisesRegex(ValueError, "gone"):
+                self.reminders(entry)
 
 
 if __name__ == "__main__":

@@ -1,15 +1,20 @@
 # Weekly cleaning reminder
 
 The [Cleaning reminder workflow](../.github/workflows/cleaning-reminder.yml)
-emails the person who cleans next week and says which machine. It works the turn
-out from `data/rotation.json`, `data/machines.json` and `data/people.json`.
+emails everyone who cleans next week and says which machines. It reads next
+week's entries from `data/schedule.json`, and names from `data/machines.json` and
+`data/people.json`.
 
 - **When:** Fridays at 9:07 AM US Eastern time, for the week that starts on the next Monday.
   The day and time are guesses to confirm. Change `cron` and `timezone` in the workflow.
-- **Who gets it:** only the person whose turn it is. This is a guess to confirm.
+- **Who gets it:** each person gets one email with their own machines.
+- **Nothing decided yet:** if no machines are chosen for next week, or a machine
+  has nobody assigned, the organizer gets an email that says so. The organizer is
+  the sending address, unless `REMINDER_EMAILS` has an `organizer`. This is a
+  guess to confirm.
 - **Turning it on:** scheduled runs send nothing until the secrets below are set.
-- **Placeholder data:** while any of the three files has `"placeholder": true`,
-  the email says that some of its data is a placeholder.
+- **Placeholder people:** while `data/people.json` has `"placeholder": true`, the
+  email says so.
 
 ## Set up the email
 
@@ -42,7 +47,7 @@ python3 -m unittest discover tests
 ```
 
 On GitHub, open **Actions > Cleaning reminder > Run workflow**. It only shows the
-text unless you tick the box to send the email.
+text unless you tick the box to send the emails.
 
 GitHub turns off scheduled workflows in a public repository after 60 days
 without activity. If that happens, turn it back on from the Actions tab.

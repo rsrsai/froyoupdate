@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Work out who cleans which machine next week and write the reminder text.
+"""Work out who cleans which machines next week and write the reminders.
 
-Reads data/machines.json, data/people.json and data/rotation.json. It only
-prints the reminder; scripts/send_reminder.py emails it.
+Reads data/schedule.json, data/machines.json and data/people.json. It only
+prints the reminders; scripts/send_reminder.py emails them.
 """
 
 import argparse
@@ -13,62 +13,62 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
+ORGANIZER = "organizer"  # whoever decides the schedule
 
 
 def monday_of(day):
     return day - timedelta(days=day.weekday())
 
 
-def planned_turn(rotation, week):
-    """Return (machine id, person id) for the week starting on Monday `week`.
+def join(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
-    This is the only place that knows the rotation rule.
+
+def build_reminders(data_dir, today=None):
+    """Return one message per person cleaning next week.
+
+    The organizer also gets one if nothing is decided, or a machine has nobody.
     """
-    start = date.fromisoformat(rotation["startWeek"])
-    if start.weekday() != 0:
-        raise ValueError(f"startWeek {start} is not a Monday")
-    n = (week - start).days // 7
-    if n < 0:
-        raise ValueError(f"no turn is planned for {week}: the rotation starts on {start}")
-    machines, people = rotation["machineOrder"], rotation["personOrder"]
-    if not machines or not people:
-        raise ValueError("machineOrder and personOrder must not be empty")
-    return machines[n % len(machines)], people[n % len(people)]
-
-
-def find(items, item_id, kind):
-    for item in items:
-        if item["id"] == item_id:
-            return item
-    raise ValueError(f"the rotation names {kind} {item_id!r}, which is not in the data")
-
-
-def build_reminder(data_dir, today=None):
     def load(name):
         return json.loads((Path(data_dir) / name).read_text(encoding="utf-8"))
 
-    rotation = load("rotation.json")
-    machines = load("machines.json")
-    people = load("people.json")
+    def name_of(items, item_id):
+        for item in items:
+            if item["id"] == item_id:
+                return item["name"]
+        raise ValueError(f"the schedule names {item_id!r}, which is not in the data")
 
-    today = today or datetime.now(ZoneInfo(rotation["timezone"])).date()
+    schedule, machines, people = load("schedule.json"), load("machines.json"), load("people.json")
+    today = today or datetime.now(ZoneInfo(schedule["timezone"])).date()
     week = monday_of(today) + timedelta(days=7)
-    machine_id, person_id = planned_turn(rotation, week)
-    machine = find(machines["machines"], machine_id, "machine")
-    person = find(people["people"], person_id, "person")
 
-    placeholder = any(f.get("placeholder", False) for f in (rotation, machines, people))
-    body = (
-        f"Next week {person['name']} cleans {machine['name']}.\n\n"
-        f"The week runs from Monday {week} to Sunday {week + timedelta(days=6)}.\n"
-    )
-    if placeholder:
-        body = body + "\nSome of the data behind this reminder is still placeholder data.\n"
-    return {
-        "person": person_id,
-        "title": f"Cleaning reminder for the week of {week}: {person['name']}, {machine['name']}",
-        "body": body,
-    }
+    turns, unassigned = {}, []
+    for entry in schedule["weeks"].get(week.isoformat(), []):
+        machine = name_of(machines["machines"], entry["machine"])
+        if entry.get("person"):
+            turns.setdefault(entry["person"], []).append(machine)
+        else:
+            unassigned.append(machine)
+
+    dates = f"The week runs from Monday {week} to Sunday {week + timedelta(days=6)}.\n"
+    messages = []
+    for person, cleans in turns.items():
+        body = f"Next week {name_of(people['people'], person)} cleans {join(cleans)}.\n\n{dates}"
+        if people.get("placeholder"):
+            body += "\nThe list of people is still placeholder data.\n"
+        messages.append({"to": person, "body": body,
+                         "subject": f"Cleaning reminder for the week of {week}: {join(cleans)}"})
+    if unassigned:
+        messages.append({"to": ORGANIZER,
+                         "subject": f"Nobody is cleaning {join(unassigned)} in the week of {week}",
+                         "body": f"Next week {join(unassigned)} should be cleaned, but nobody is "
+                                 f"assigned yet.\n\n{dates}\nAdd who cleans in data/schedule.json.\n"})
+    elif not turns:
+        messages.append({"to": ORGANIZER,
+                         "subject": f"No cleaning is planned for the week of {week}",
+                         "body": f"No machines are chosen for next week yet.\n\n{dates}\n"
+                                 "Add the machines and who cleans them in data/schedule.json.\n"})
+    return messages
 
 
 def main():
@@ -79,13 +79,13 @@ def main():
     parser.add_argument("--json", action="store_true", help="print JSON instead of text")
     args = parser.parse_args()
     try:
-        reminder = build_reminder(args.data, args.today)
+        messages = build_reminders(args.data, args.today)
     except (OSError, KeyError, ValueError) as error:
-        sys.exit(f"Cannot write the reminder: {type(error).__name__}: {error}")
+        sys.exit(f"Cannot write the reminders: {type(error).__name__}: {error}")
     if args.json:
-        print(json.dumps(reminder))
+        print(json.dumps(messages))
     else:
-        print(f"{reminder['title']}\n\n{reminder['body']}", end="")
+        print("\n".join(f"To: {m['to']}\nSubject: {m['subject']}\n\n{m['body']}" for m in messages), end="")
 
 
 if __name__ == "__main__":
