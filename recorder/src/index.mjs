@@ -1,10 +1,20 @@
-// Two forms that save to git, for people without a GitHub account:
+// Three forms that save to git, for people without a GitHub account:
 //   /      records a cleaning, with the code that the cleaners share
 //   /plan  sets which machines are cleaned in a week and by whom, with the planner's code
+//   /people  changes the names of the people who clean, with the planner's code
 // The codes are the only access check. They are checked before anything is written.
 
 import { readFile, writeFile } from "./github.mjs";
-import { formPage, messagePage, planPage, planSavedPage, savedPage } from "./page.mjs";
+import {
+  formPage,
+  messagePage,
+  peoplePage,
+  peopleSavedPage,
+  planPage,
+  planSavedPage,
+  savedPage,
+} from "./page.mjs";
+import { changePeople, findByName } from "./people.mjs";
 import {
   addToWeek,
   canPlan,
@@ -76,6 +86,16 @@ async function submit({ code, expected, attempt, again }) {
   }
 }
 
+async function savePeople(env, changes) {
+  let people;
+  await save(env, "data/people.json", "Update the people who clean", (file) => {
+    const changed = changePeople(file, changes);
+    people = changed.people;
+    return changed.text;
+  });
+  return people;
+}
+
 async function cleaningForm(request, env, url) {
   if (request.method === "GET") {
     const cleanedOn = url.searchParams.get("cleaned_on") ?? "";
@@ -83,11 +103,17 @@ async function cleaningForm(request, env, url) {
       machine: url.searchParams.get("machine") ?? "",
       person: url.searchParams.get("person") ?? "",
       cleanedOn: isRealDate(cleanedOn) ? cleanedOn : "",
+      newPerson: "",
     });
   }
 
   const field = fieldReader(await request.formData());
-  const form = { machine: field("machine"), person: field("person"), cleanedOn: field("cleaned_on") };
+  const form = {
+    machine: field("machine"),
+    person: field("person"),
+    cleanedOn: field("cleaned_on"),
+    newPerson: field("new_person"),
+  };
   const lists = await loadLists(env);
   return submit({
     code: field("code"),
@@ -95,9 +121,17 @@ async function cleaningForm(request, env, url) {
     again: (problem) => formPage(lists, form, problem),
     attempt: async () => {
       const record = validate(form, lists);
+      const path = `data/cleanings/${record.week}.json`;
+      if (form.newPerson) {
+        // Look the person up first, and check that the cleaning can be saved before adding them.
+        record.person = findByName(lists.people, form.newPerson) ?? record.person;
+        addToWeek((await readFile(env, path))?.json, record);
+        const people = await savePeople(env, { added: [form.newPerson] });
+        record.person = findByName(people, form.newPerson);
+      }
       await save(
         env,
-        `data/cleanings/${record.week}.json`,
+        path,
         `Record cleaning of ${record.machine.id} by ${record.person.id} on ${record.cleanedOn}`,
         (existing) => addToWeek(existing, record),
       );
@@ -144,6 +178,24 @@ async function planForm(request, env, url) {
   });
 }
 
+async function peopleForm(request, env) {
+  const lists = await loadLists(env);
+  if (request.method === "GET") return peoplePage(lists, {}, []);
+
+  const data = await request.formData();
+  const field = fieldReader(data);
+  const names = Object.fromEntries(
+    lists.people.filter(({ id }) => data.has(`name:${id}`)).map(({ id }) => [id, field(`name:${id}`)]),
+  );
+  const added = data.getAll("added").map((value) => String(value).trim()).filter(Boolean).slice(0, 10);
+  return submit({
+    code: field("code"),
+    expected: env.PLAN_CODE,
+    again: (problem) => peoplePage(lists, names, added, problem),
+    attempt: async () => peopleSavedPage(await savePeople(env, { renames: names, added })),
+  });
+}
+
 /** What still has to be set in Cloudflare. Names settings but never shows their values. */
 function setupProblems(env, codeName) {
   const set = (name) => (env[name] ?? "").trim();
@@ -161,6 +213,7 @@ function setupProblems(env, codeName) {
 const FORMS = {
   "/": { show: cleaningForm, secret: "RECORD_CODE" },
   "/plan": { show: planForm, secret: "PLAN_CODE" },
+  "/people": { show: peopleForm, secret: "PLAN_CODE" },
 };
 
 async function handle(request, env) {

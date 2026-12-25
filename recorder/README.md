@@ -1,12 +1,13 @@
 # Recorder
 
 A small [Cloudflare Worker](https://developers.cloudflare.com/workers/) that lets
-people without a GitHub account save to this repository. The page links to its two
+people without a GitHub account save to this repository. The page links to its
 forms, and each save is a commit.
 
 ```text
 Mark as cleaned → /      cleaners' code → data/cleanings/<week>.json
 Plan this week  → /plan  planner's code → data/schedule.json
+Change people   → /people  planner's code → data/people.json
 ```
 
 ## Set it up
@@ -64,6 +65,10 @@ If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the reposito
 - A plan can be saved for this week and the year ahead. Saving replaces that week's
   plan and leaves the other weeks alone. A machine can be planned before you know who
   will clean it.
+- Names are initials or a first name, up to 20 characters, without contact details.
+  The planner can change them, add people, and clear a name to stop offering it. A
+  changed name also shows on saved plans and cleanings.
+- A cleaner can type initials that are not on the list. That person is then added to it.
 - Each visitor address gets about 20 requests a minute, to slow down guessing.
 
 The token can change any file in the repository except workflows, so it stays in
@@ -74,6 +79,7 @@ Cloudflare as a secret and is never sent to the browser.
 ```text
 <address>/?machine=machine-1&person=person-1&cleaned_on=2026-12-16
 <address>/plan?week=2026-12-28
+<address>/people
 ```
 
 Every parameter is optional and only prefills the form.
