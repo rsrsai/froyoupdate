@@ -31,7 +31,8 @@ is done in the browser, once this folder and the data files are on `main`.
    | `RECORD_CODE` | A code to give to the cleaners |
    | `PLAN_CODE` | A different code, for whoever plans the weeks |
 
-   Each code needs at least 12 characters and should be hard to guess. Never put
+   The type matters: with **Text**, anyone who can open the Cloudflare account can read
+   the values. Each code needs at least 12 characters and should be hard to guess. Never put
    the token or the codes in a file here.
 4. **Try it.** Open the service's address, such as
    `https://froyo-recorder.<you>.workers.dev`. It should show the form. Before the

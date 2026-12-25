@@ -3,6 +3,9 @@
 name = "froyo-recorder"
 main = "recorder/src/index.mjs"
 compatibility_date = "2026-12-01"
+# Every save to the repository deploys this again. Without this line, a deploy deletes
+# values added in Cloudflare as plain text. Ones added as secrets are always kept.
+keep_vars = true
 
 [vars]
 REPO = "rsrsai/froyoupdate"
