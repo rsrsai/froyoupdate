@@ -1,6 +1,6 @@
 // The HTML that users and the admin see.
 
-import { addDays, canPlan, oldestCleaning, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
+import { addDays, canPlan, lacksTimes, oldestCleaning, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
 
 /** The public cleaning page, which links to these forms. */
 const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
@@ -17,8 +17,11 @@ const TABS = [
   { address: CLEANING_PAGE, name: "Main page" },
 ];
 
-/** Tapping an empty time fills in the current time where the machines are, and opens the clock. */
-const CLOCK_SCRIPT = `
+/**
+ * Tapping an empty time fills in the current time where the machines are, and opens the clock.
+ * Browsers can't require one box out of several, so that is added here. The service checks it all again.
+ */
+const FORM_SCRIPT = `
 for (const input of document.querySelectorAll("input[type=time]")) {
   input.addEventListener("click", () => {
     if (!input.value) {
@@ -28,6 +31,16 @@ for (const input of document.querySelectorAll("input[type=time]")) {
     try { input.showPicker(); } catch { /* Browsers without a clock let people type. */ }
   });
 }
+function checkBoxes() {
+  for (const group of document.querySelectorAll("fieldset[data-needs]")) {
+    const machine = group.parentElement.querySelector(":scope > input[type=checkbox]");
+    const needed = machine ? machine.checked : !group.form.elements.new_person.value.trim();
+    const boxes = [...group.querySelectorAll("input")];
+    boxes[0]?.setCustomValidity(needed && !boxes.some((box) => box.checked) ? group.dataset.needs : "");
+  }
+}
+document.addEventListener("input", checkBoxes);
+window.addEventListener("pageshow", checkBoxes);
 `;
 
 const STYLE = `
@@ -104,7 +117,7 @@ ${tabBar(tab, user)}
 ${body}
 <p class="back"><a href="${CLEANING_PAGE}">Back to the cleaning page</a></p>
 ${user ? `<p>Signed in${user.person ? ` as ${escape(user.person.name)}` : ""}. <a href="${SIGN_OUT}">Sign out</a></p>` : ""}
-<script nonce="${nonce}">${CLOCK_SCRIPT}</script>
+<script nonce="${nonce}">${FORM_SCRIPT}</script>
 </html>
 `;
   return new Response(html, {
@@ -167,15 +180,15 @@ function problemNote(problem) {
   return problem ? `<p class="problem" role="alert">${escape(problem)}</p>` : "";
 }
 
-function cleaningFields({ machines, people, today, timezone }, values, oldest) {
+function cleaningFields({ machines, people, today, timezone }, values, oldest, { needTimes = true } = {}) {
   const time = (name, label, value) =>
-    `<label>${label} <input type="time" name="${name}" data-time-zone="${escape(timezone)}" value="${escape(value ?? "")}"></label>`;
+    `<label>${label} <input type="time" name="${name}" data-time-zone="${escape(timezone)}"${needTimes ? " required" : ""} value="${escape(value ?? "")}"></label>`;
   return `<label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
-<fieldset><legend>Cleaned by</legend><div class="ticks">${personTicks("person", people, values.people)}</div></fieldset>
-<label>Someone else? Type their initials <input name="new_person" maxlength="20" autocomplete="off" value="${escape(values.newPerson)}"></label>
+<fieldset data-needs="Tick who cleaned it, or type their initials."><legend>Cleaned by</legend><div class="ticks">${personTicks("person", people, values.people)}</div></fieldset>
+<label>Someone else? Type their initials (optional) <input name="new_person" maxlength="20" autocomplete="off" value="${escape(values.newPerson)}"></label>
 <label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldest)}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>
 <div><div class="times">${time("started_at", "Start time", values.startedAt)}${time("ended_at", "End time", values.endedAt)}</div>
-<p class="hint">Tap a time to fill in the current time. You can leave the times empty.</p></div>`;
+<p class="hint">Tap a time to fill in the current time.${needTimes ? "" : " This cleaning was saved without times, so you can leave both empty."}</p></div>`;
 }
 
 export function formPage(lists, values, { problem, status = 200 } = {}) {
@@ -223,9 +236,9 @@ ${original.updatedBy ? `<p>${escape(updatedBy(lists.people, original))}</p>` : "
 <form method="post" action="/edit">
 <input type="hidden" name="week" value="${escape(weekOf(original.cleanedOn))}">
 <input type="hidden" name="original" value="${escape(JSON.stringify(original))}">
-${cleaningFields(lists, values, oldest)}
+${cleaningFields(lists, values, oldest, { needTimes: !lacksTimes(original) })}
 <button name="action" value="save">Save changes</button>
-<button name="action" value="remove" class="remove">Remove this record</button>
+<button name="action" value="remove" class="remove" formnovalidate>Remove this record</button>
 </form>`,
   );
 }
@@ -297,7 +310,7 @@ export function planPage({ machines, people, today, weeks }, week, turns, cleane
     const turn = turns.find((t) => t.machine === id);
     return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
 <label class="tick" for="m${i}">${escape(name)}</label>
-<fieldset class="who"><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
+<fieldset class="who" data-needs="Tick who cleans ${escape(name)}."><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
   });
   return respond(
     "/plan",
@@ -308,7 +321,7 @@ export function planPage({ machines, people, today, weeks }, week, turns, cleane
 ${problemNote(problem)}
 ${cleanedNote(machines, cleaned)}
 ${offered.length ? "" : "<p>There is nothing left to plan for this week.</p>"}
-${offered.length ? `<p>Tick the machines to clean, then who cleans each one. Leave the people empty if you haven't decided. <a href="/people">Change or add people</a></p>
+${offered.length ? `<p>Tick the machines to clean, then who cleans each one. <a href="/people">Change or add people</a></p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
 <input type="hidden" name="shown" value="${escape(offered.map((m) => m.id).join(" "))}">
