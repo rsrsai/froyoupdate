@@ -73,8 +73,8 @@ td .plain { margin-block: -10px; }
 }
 
 @media (max-width: 600px) {
-  .top { position: relative; }
-  .this svg { position: absolute; inset: 0 0 auto auto; width: 80px; }
+  .this svg { display: none; }
+  .weeks button { padding-inline: 16px; }
   .next { grid-template-columns: 1fr; gap: 12px; }
   thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   tr { display: grid; padding-block: 12px; border-bottom: 1px solid var(--line); }
