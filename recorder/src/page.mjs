@@ -47,6 +47,8 @@ legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .machine { position: relative; }
 .machine > input { position: absolute; left: 12px; top: 14px; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
 .machine > input + .tick { padding-left: 44px; }
+.person { display: grid; gap: .75rem; padding: 12px; border: 1px solid var(--soft); border-radius: 10px; }
+.person label { font-weight: 400; }
 .picker { margin-bottom: 1.25rem; gap: .5rem; }
 button.plain, button.remove { border: 2px solid currentColor; background: none; color: inherit; }
 .back { margin-top: 2rem; }
@@ -263,35 +265,66 @@ ${items.length ? `<ul>${items.join("")}</ul>` : "<p>No machines are planned.</p>
   );
 }
 
-/** Names are what was typed for each person's id, and added is what was typed for new people. */
-export function peoplePage({ people }, names, added, { problem, status = 200 } = {}) {
-  const field = (name, value) => `<input name="${escape(name)}" maxlength="40" autocomplete="off" value="${escape(value)}">`;
+/**
+ * Access is { emails, others, admins }: emails by person's id, addresses that belong to nobody on
+ * the list, and the admins. It is null if this service can't change who signs in. Typed is what
+ * the form held when it was sent, or null.
+ */
+export function peoplePage({ people }, access, typed, { problem, status = 200 } = {}) {
+  const nameField = (name, value) =>
+    `<label>Short name <input name="${escape(name)}" maxlength="40" autocomplete="off" value="${escape(value)}"></label>`;
+  const emailField = (name, value) =>
+    access
+      ? `<label>Email <input type="email" name="${escape(name)}" maxlength="254" autocomplete="off" value="${escape(value)}"></label>`
+      : "";
   const rows = people
     .filter((p) => !p.hidden)
-    .map((p) => `<label>${escape(p.name)} ${field(`name:${p.id}`, names[p.id] ?? p.name)}</label>`);
+    .map(({ id, name }) => {
+      const shown = access?.emails[id] ?? "";
+      const email = emailField(`email:${id}`, typed?.emails[id] ?? shown);
+      const hidden = access ? `<input type="hidden" name="shown_email:${escape(id)}" value="${escape(shown)}">` : "";
+      return `<fieldset class="person"><legend>${escape(name)}</legend>${nameField(`name:${id}`, typed?.names[id] ?? name)}${email}${hidden}</fieldset>`;
+    });
+  const added = [0, 1, 2].map((i) => {
+    const { name = "", email = "" } = typed?.added[i] ?? {};
+    return `<fieldset class="person"><legend>Add someone</legend>${nameField("added", name)}${emailField("added_email", email)}</fieldset>`;
+  });
+  const others = (access?.others ?? []).map((email) =>
+    access.admins.includes(email)
+      ? `<p>${escape(email)} (admin)</p>`
+      : `<label class="tick"><input type="checkbox" name="remove" value="${escape(email)}"> Remove ${escape(email)}</label>`,
+  );
   return respond(
     "/people",
     status,
     "People who clean",
     `${problemNote(problem)}
-<p>Type initials or a first name. Anyone can see them on the cleaning page.</p>
-<p>A new name also replaces the old one on saved plans and cleanings, so only change a name for the same person. Clear a name to stop offering it.</p>
+<p>Short names are initials or a first name. Anyone can see them on the cleaning page. A new name also replaces the old one on saved plans and cleanings, so only change a name for the same person.</p>
+${
+  access
+    ? "<p>Everyone with an email here can sign in and record cleanings. Emails stay private. Clear an email to stop that person from signing in. Clear a name to stop offering it too.</p>"
+    : `<p>Clear a name to stop offering it.${problem ? "" : " To add emails here, an ACCESS_TOKEN has to be set in Cloudflare first."}</p>`
+}
 <form method="post" action="/people">
+${access ? '<input type="hidden" name="with_emails" value="1">' : ""}
 ${rows.join("\n")}
-${[0, 1, 2].map((i) => `<label>Add someone ${field("added", added[i] ?? "")}</label>`).join("\n")}
+${added.join("\n")}
+${others.length ? `<fieldset><legend>Can also sign in, without a short name</legend>${others.join("")}</fieldset>` : ""}
 <button>Save people</button>
 </form>`,
   );
 }
 
-export function peopleSavedPage(people) {
-  const items = people.filter((p) => !p.hidden).map((p) => `<li>${escape(p.name)}</li>`);
+export function peopleSavedPage(people, emails) {
+  const items = people
+    .filter((p) => !p.hidden)
+    .map((p) => `<li>${escape(p.name)}${emails[p.id] ? `, ${escape(emails[p.id])}` : ""}</li>`);
   return respond(
     "/people",
     200,
     "People saved",
     `${items.length ? `<ul>${items.join("")}</ul>` : "<p>Nobody is on the list.</p>"}
-<p>The cleaning page can take a few minutes to show the change.</p>
+<p>The cleaning page can take a few minutes to show new names. New emails can sign in right away.</p>
 <nav><a href="/plan">Plan this week</a><a href="/people">Change people again</a></nav>`,
   );
 }

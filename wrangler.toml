@@ -16,6 +16,14 @@ BRANCH = "main"
 ACCESS_TEAM = "https://broken-moon-d276.cloudflareaccess.com"
 ACCESS_AUD = "2f3850aaade7b4a253c27146687269c58c188456404670d6c0b9eaa9cec1848a"
 
+# The Cloudflare account that the application belongs to. Not secret.
+ACCESS_ACCOUNT = "a51ce3d01d7c3621b4597d9278bfc8ab"
+
+# Which person each email address belongs to. Cloudflare creates the store at the first deploy,
+# and later deploys keep it.
+[[kv_namespaces]]
+binding = "PRIVATE"
+
 # Requests per signed-in person, per 60 seconds.
 [[ratelimits]]
 name = "LIMITER"
@@ -33,7 +41,8 @@ name = "LIMITER"
 namespace_id = "1002"
 simple = { limit = 20, period = 60 }
 
-# Two secrets are set in Cloudflare and never committed:
+# Three secrets are set in Cloudflare and never committed:
 #   ADMIN_EMAILS  who can plan, edit and change people, separated by commas
+#   ACCESS_TOKEN  a Cloudflare API token with "Access: Apps and Policies" Edit, to change who can sign in
 #   GITHUB_TOKEN  a fine-grained token for REPO only, with Contents read and write
 # Who can sign in at all is the allow list in Cloudflare Access. See recorder/README.md.

@@ -8,7 +8,7 @@ forms, and each save is a commit.
 Mark as cleaned → /        everyone on the allow list → data/cleanings/<week>.json
 Edit            → /edit    admin only                 → data/cleanings/<week>.json
 Plan this week  → /plan    admin only                 → data/schedule.json
-Change people   → /people  admin only                 → data/people.json
+Change people   → /people  admin only                 → data/people.json, and the allow list
 ```
 
 People sign in with their email address and a code that is sent to it, through
@@ -78,13 +78,27 @@ If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the reposito
    only **Record**. An address that isn't on the list never gets a code, although
    the sign-in page doesn't say so.
 
-To add or remove someone, change the addresses in that policy. To change the admin,
-edit `ADMIN_EMAILS`; the admin has to be on the allow list too.
+To change the admin, edit `ADMIN_EMAILS`; the admin has to be on the allow list too.
+
+## Add and remove people
+
+The admin does this on `/people`, with a short name and an email address for each person.
+An address added there goes onto the policy's allow list, so that person can sign in right
+away. Someone removed there is shut out within about a minute, even while signed in.
+Addresses never go into this repository: which person has which address is kept in a
+Cloudflare key-value store, which the first deploy creates.
+
+This needs a secret named `ACCESS_TOKEN`, next to the others. It is a
+[Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) for this account
+only, with the one permission **Access: Apps and Policies**, **Edit**. Without it, the
+page changes only names, and the allow list can be changed only in Cloudflare.
+`ACCESS_ACCOUNT` in `wrangler.toml` is the account's id. If the application has several
+policies, the page changes the first one that allows specific emails.
 
 People sign in again when their session ends. To make that less often, open the
 application under **Zero Trust**, **Access**, **Applications**, and set a longer session
-duration, such as one month. Someone you remove can stay signed in until then, unless you
-also revoke their session there.
+duration, such as one month. Someone you remove in Cloudflare instead of on `/people` can
+stay signed in until then, unless you also revoke their session there.
 
 ## What it accepts
 

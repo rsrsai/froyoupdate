@@ -5,6 +5,7 @@ import { after, test } from "node:test";
 import recorder from "../src/index.mjs";
 import { addDays, dateIn, isRealDate, weekOf } from "../src/record.mjs";
 import { startFakeAccess } from "./fake-access.mjs";
+import { startFakeCloudflare } from "./fake-cloudflare.mjs";
 import { startFakeGitHub } from "./fake-github.mjs";
 
 const access = await startFakeAccess();
@@ -497,4 +498,118 @@ test("dates follow the timezone, and weeks start on Monday", () => {
   assert.equal(weekOf("2026-12-27"), "2026-12-21");
   assert.equal(weekOf("2027-01-01"), "2026-12-28");
   assert.equal(isRealDate("2026-13-01"), false);
+});
+
+/** The People page with a working allow list. Submits what the page shows, with some fields changed. */
+async function setupAccess(t, options = {}) {
+  const cloudflare = await startFakeCloudflare({ emails: [ADMIN, USER], aud: access.aud, ...options });
+  t.after(() => cloudflare.close());
+  const site = await setup(t, {}, { ...cloudflare.env, CLOUDFLARE_API: cloudflare.url });
+  const submit = async (changes = {}, who = {}) => {
+    const { html } = await site.open("people");
+    const fields = [...html.matchAll(/<input type="?(?:hidden|email)"? name="([^"]+)"[^>]*value="([^"]*)"|<input name="([^"]+)"[^>]*value="([^"]*)"/g)]
+      .map((m) => [m[1] ?? m[3], (m[2] ?? m[4]).replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code))]);
+    const names = new Set(Object.keys(changes));
+    const all = [...fields.filter(([name]) => !names.has(name)), ...encode(changes)];
+    return site.people(all, who);
+  };
+  return { ...site, cloudflare, submit, page: async () => (await site.open("people")).html };
+}
+
+test("the admin gives someone an email, and it can sign in from then on", async (t) => {
+  const { submit, cloudflare, page, github, names } = await setupAccess(t);
+  assert.match(await page(), /Remove user@example\.com/);
+  assert.match(await page(), /admin@example\.com \(admin\)/);
+  assert.equal((await submit({ "email:p1": " Zoe@Example.com ", added: "RB", added_email: "rb@example.com" })).status, 200);
+  assert.deepEqual(cloudflare.allowed(), [ADMIN, USER, "zoe@example.com", "rb@example.com"]);
+  const html = await page();
+  assert.match(html, /name="email:p1"[^>]*value="zoe@example\.com"/);
+  assert.match(html, /name="email:person-1"[^>]*value="rb@example\.com"/);
+  assert.equal(names().people.at(-1).name, "RB");
+  assert.ok(!JSON.stringify([...github.files, ...github.commits]).includes("@example.com"), "no email in git");
+  const saved = cloudflare.state.saves[0];
+  assert.equal(saved.session_duration, "720h", "other settings of the policy stay");
+  assert.deepEqual(saved.include[2], { ip: { ip: "192.0.2.1/32" } });
+  assert.ok(!("id" in saved) && !("created_at" in saved));
+  await submit();
+  await submit({ "name:p1": "ZO" });
+  assert.equal(cloudflare.state.saves.length, 1, "nothing about sign-in changed");
+});
+
+test("works with a policy that belongs to the application", async (t) => {
+  const { submit, cloudflare } = await setupAccess(t, { reusable: false });
+  assert.equal((await submit({ "email:p1": "zoe@example.com" })).status, 200);
+  assert.ok(cloudflare.allowed().includes("zoe@example.com"));
+});
+
+test("someone removed is shut out at once, even while signed in, until they are added again", async (t) => {
+  const { submit, cloudflare, open, post } = await setupAccess(t);
+  await submit({ "email:p1": "zoe@example.com" });
+  const token = await access.token("zoe@example.com", { iat: Math.floor(Date.now() / 1000) - 5 });
+  assert.equal((await open("", { token })).status, 200);
+  for (const change of [{ "email:p1": "" }, { "email:p1": "new@example.com" }, { "name:p1": "" }]) {
+    assert.equal((await submit(change)).status, 200);
+    assert.ok(!cloudflare.allowed().includes("zoe@example.com"), JSON.stringify(change));
+    assert.equal((await open("", { token })).status, 403);
+    assert.equal((await post({}, { token })).status, 403);
+    await submit({ added: "Zoë", added_email: "" });
+    await submit({ "email:p1": "zoe@example.com" });
+    assert.equal((await open("", { token })).status, 200);
+  }
+  await submit({ "email:p1": "" });
+  const later = await access.token("zoe@example.com", { iat: Math.floor(Date.now() / 1000) + 5 });
+  assert.equal((await open("", { token: later })).status, 200, "let in again from Cloudflare's side");
+  await submit({ remove: USER });
+  assert.deepEqual(cloudflare.allowed(), [ADMIN]);
+});
+
+test("the admin can't be shut out", async (t) => {
+  const { submit, cloudflare, open } = await setupAccess(t);
+  await submit({ remove: [ADMIN] });
+  await submit({ "email:p1": ADMIN });
+  await submit({ "email:p1": "" });
+  assert.ok(cloudflare.allowed().includes(ADMIN));
+  assert.equal((await open("plan")).status, 200);
+});
+
+test("bad emails save nothing, and keep what was typed", async (t) => {
+  const { submit, cloudflare, github } = await setupAccess(t);
+  const bad = [
+    { "email:p1": "zoe" }, { "email:p1": "a@b.co, c@d.co" }, { "email:p1": "@example.com" }, { "email:p1": `${"x".repeat(250)}@b.co` },
+    { "email:p1": "same@example.com", "email:p2": "SAME@example.com" }, { added: "", added_email: "rb@example.com" },
+  ];
+  for (const fields of bad) {
+    const { status, html } = await submit({ "name:p1": "ZZ", ...fields });
+    assert.equal(status, 422, JSON.stringify(fields));
+    assert.ok(html.includes('value="ZZ"'));
+  }
+  assert.equal(github.commits.length + cloudflare.state.saves.length, 0);
+});
+
+test("a user can't change who signs in", async (t) => {
+  const { submit, cloudflare, github } = await setupAccess(t);
+  assert.equal((await submit({ "email:p1": "zoe@example.com" }, { as: USER })).status, 403);
+  assert.equal(github.commits.length + cloudflare.state.saves.length, 0);
+});
+
+test("a form opened earlier doesn't undo an email that changed since", async (t) => {
+  const { submit, cloudflare, page } = await setupAccess(t);
+  await submit({ "email:p1": "zoe@example.com" });
+  await submit({ "email:p1": "", "shown_email:p1": "", "name:p2": "BB" });
+  assert.ok(cloudflare.allowed().includes("zoe@example.com"));
+  assert.match(await page(), /name="email:p1"[^>]*value="zoe@example\.com"/);
+});
+
+test("without a working token names can still be changed, and emails are never half saved", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const plain = await setup(t);
+  assert.match((await plain.open("people")).html, /ACCESS_TOKEN has to be set/);
+  const { submit, cloudflare, page, people, github } = await setupAccess(t);
+  cloudflare.state.status = 403;
+  const html = await page();
+  assert.match(html, /emails can&#39;t be loaded/);
+  assert.ok(!html.includes('type="email"') && !html.includes("has to be set"));
+  assert.equal((await submit({ "name:p1": "ZZ" })).status, 200);
+  assert.equal((await people({ with_emails: "1", "name:p1": "YY", "email:p1": "zoe@example.com" })).status, 502);
+  assert.equal(github.commits.length, 1);
 });

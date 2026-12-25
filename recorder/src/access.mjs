@@ -26,8 +26,8 @@ async function publicKey(team, id) {
   return crypto.subtle.importKey("jwk", key, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
 }
 
-/** The email address of the person who is signed in, in lower case, or null. */
-export async function signedInEmail(request, env) {
+/** Who is signed in, as { email, since }, or null. The email is in lower case, and since is in seconds. */
+export async function readSignIn(request, env) {
   const token = request.headers.get("Cf-Access-Jwt-Assertion");
   if (!token) return null;
   let header, claims, signature;
@@ -46,5 +46,6 @@ export async function signedInEmail(request, env) {
   const current = claims.exp > now - CLOCK_SKEW && !(claims.nbf > now + CLOCK_SKEW);
   const forUs = claims.iss === env.ACCESS_TEAM && [claims.aud].flat().includes(env.ACCESS_AUD);
   if (!current || !forUs || typeof claims.email !== "string") return null;
-  return claims.email.trim().toLowerCase() || null;
+  const email = claims.email.trim().toLowerCase();
+  return email ? { email, since: claims.iat ?? 0 } : null;
 }
