@@ -20,9 +20,8 @@ is done in the browser, once this folder and the data files are on `main`.
    else. Keep the page open, because the token is shown only once.
 2. **Create the service.** In the [Cloudflare dashboard](https://dash.cloudflare.com/),
    open **Workers & Pages**, choose **Create application**, then **GitHub**, and pick
-   this repository. Name it `froyo-recorder`, set the root directory to `recorder`
-   (it may be under advanced settings), leave the build command empty, and choose
-   **Save and Deploy**.
+   this repository. Name it `froyo-recorder`, leave the root directory and the build
+   command empty, and choose **Save and Deploy**.
 3. **Add three secrets.** In the new service, open **Settings**, find **Variables and
    Secrets**, and add these with the type **Secret**. Then choose **Deploy**.
 
@@ -48,9 +47,9 @@ place. When the token expires, saving stops until you make a new one and replace
 Cloudflare rebuilds the service whenever `main` changes, which includes every saved
 record. To rebuild only when the service itself changes, set its
 [build watch path](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/)
-to `recorder/*`.
+to `recorder/*, wrangler.toml`.
 
-If you prefer a terminal, run `npx wrangler@4 deploy` in this folder, then
+If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the repository, then
 `npx wrangler@4 secret put <name>` for each secret.
 
 ## What it accepts

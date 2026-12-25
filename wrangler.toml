@@ -1,5 +1,7 @@
+# Settings for the recorder service. This file is at the top of the repository so that
+# Cloudflare finds it without a root directory being set. See recorder/README.md.
 name = "froyo-recorder"
-main = "src/index.mjs"
+main = "recorder/src/index.mjs"
 compatibility_date = "2026-12-01"
 
 [vars]
@@ -10,6 +12,17 @@ BRANCH = "main"
 [[ratelimits]]
 name = "LIMITER"
 namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+# Cloudflare also builds a preview for each pull request. "preview" is not a real branch,
+# so a preview can never save anything to the live data.
+[previews.vars]
+REPO = "rsrsai/froyoupdate"
+BRANCH = "preview"
+
+[[previews.ratelimits]]
+name = "LIMITER"
+namespace_id = "1002"
 simple = { limit = 20, period = 60 }
 
 # Three secrets are set in Cloudflare and never committed:
