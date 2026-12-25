@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Froyo cleaning rota</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script type="module" src="assets/app.js"></script>
+</head>
+<body>
+<p id="placeholder" class="band notice" hidden>Some of this is placeholder data. The names and dates are made up until the files in <a href="https://github.com/rsrsai/froyoupdate/tree/main/data">data/</a> are filled in.</p>
+<main>
+  <p id="loading" class="band">Loading the cleaning rota…</p>
+  <p id="error" class="band" role="alert" hidden></p>
+  <noscript><p class="band">This page needs JavaScript to read the cleaning data.</p></noscript>
+  <div id="content" hidden>
+    <section class="band this" aria-labelledby="this-title">
+      <div>
+        <h1 id="this-title">This week’s cleaning</h1>
+        <p id="this-range"></p>
+        <p id="this-machine" class="big"></p>
+        <p id="this-person" class="who"></p>
+        <div id="this-status"></div>
+      </div>
+      <svg viewBox="0 0 300 330" aria-hidden="true">
+        <ellipse cx="158" cy="312" rx="92" ry="12" fill="#7d0f3c"/>
+        <path d="M72 192h156l-22 112a12 12 0 0 1-12 10h-88a12 12 0 0 1-12-10z" fill="#ffc94d"/>
+        <path d="M184 192h44l-22 112a12 12 0 0 1-12 10h-26z" fill="#eda92b"/>
+        <path d="M54 172c0-26 24-40 50-40h92c28 0 50 14 50 38 0 22-18 32-42 32H96c-24 0-42-10-42-30z" fill="#fff4ec"/>
+        <path d="M78 122c0-24 20-36 44-36h60c24 0 42 12 42 34 0 20-16 30-38 30h-70c-22 0-38-8-38-28z" fill="#fff4ec"/>
+        <path d="M104 76c0-22 22-26 36-40 6-6 8-14 6-24 28 8 54 32 52 62-2 18-16 28-36 28h-26c-20 0-32-8-32-26z" fill="#fff4ec"/>
+        <path d="M66 184c52 12 126 8 176-22 10 26-10 40-38 40H96c-14 0-26-6-30-18zM90 138c42 8 92 4 132-24 6 24-12 36-36 36h-70c-12 0-22-4-26-12zM114 92c28 6 58 0 82-26 6 24-12 36-34 36h-26c-10 0-18-4-22-10z" fill="#ffd3cf"/>
+        <circle cx="92" cy="160" r="9" fill="#5b3fa8"/><circle cx="150" cy="118" r="8" fill="#5b3fa8"/><circle cx="196" cy="166" r="9" fill="#5b3fa8"/>
+      </svg>
+    </section>
+    <section class="band next" aria-labelledby="next-title">
+      <div><h2 id="next-title">Up next week</h2><p id="next-range"></p></div>
+      <div><p id="next-person" class="who"></p><p id="next-machine"></p></div>
+    </section>
+    <section class="band" aria-labelledby="history-title">
+      <h2 id="history-title">Past cleanings</h2>
+      <table id="history-table">
+        <thead><tr><th scope="col">Week</th><th scope="col">Machine</th><th scope="col">Cleaned by</th><th scope="col">Cleaned on</th></tr></thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+      <p id="history-note" role="status"></p>
+      <button id="older" type="button">Look further back</button>
+    </section>
+  </div>
+</main>
+</body>
+</html>
