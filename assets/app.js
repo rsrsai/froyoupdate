@@ -2,7 +2,7 @@ import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from ".
 
 // The address of the recording service without a path, such as "https://example.com".
 // While it is empty, the links to record a cleaning or plan a week are hidden.
-const RECORDER_URL = "";
+const RECORDER_URL = "https://froyo-recorder.rsrs100619.workers.dev";
 // The recording service refuses cleanings older than this.
 const RECORD_WITHIN_DAYS = 90;
 const WEEKS_PER_PAGE = 8;
