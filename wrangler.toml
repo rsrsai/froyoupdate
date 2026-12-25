@@ -13,8 +13,8 @@ BRANCH = "main"
 # Which Cloudflare Access application signs people in. Neither value is secret.
 #   ACCESS_TEAM  such as "https://<team name>.cloudflareaccess.com", without a slash at the end
 #   ACCESS_AUD   the application's "Application Audience (AUD) Tag"
-ACCESS_TEAM = ""
-ACCESS_AUD = ""
+ACCESS_TEAM = "https://broken-moon-d276.cloudflareaccess.com"
+ACCESS_AUD = "2f3850aaade7b4a253c27146687269c58c188456404670d6c0b9eaa9cec1848a"
 
 # Requests per signed-in person, per 60 seconds.
 [[ratelimits]]
