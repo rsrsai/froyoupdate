@@ -214,6 +214,12 @@ test("a plan keeps another week that was planned at the same moment", async (t) 
   assert.deepEqual(schedule().weeks, { ...other.weeks, [NEXT]: [{ machine: "m1", person: "p1" }] });
 });
 
+test("every page leads back to the cleaning page", async (t) => {
+  const { open, post, plan } = await setup(t);
+  const pages = [await open(""), await open("plan"), await post(), await plan(), await post({ code: "wrong" }), await open("nothing")];
+  for (const { html } of pages) assert.match(html, /<a href="https:\/\/rsrsai\.github\.io\/froyoupdate\/">/);
+});
+
 test("dates follow the timezone, and weeks start on Monday", () => {
   const moment = new Date("2026-12-20T20:00:00Z");
   assert.equal(dateIn("UTC", moment), "2026-12-20");
