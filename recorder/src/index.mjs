@@ -6,6 +6,7 @@
 // Cloudflare Access signs people in with an emailed code, and only lets in the emails on
 // its allow list. This service checks who they are before it shows or saves anything.
 
+import { signedInEmail } from "./access.mjs";
 import { listFiles, readFile, writeFile } from "./github.mjs";
 import {
   editListPage,
@@ -282,9 +283,17 @@ const FORMS = {
   "/people": { show: peopleForm, adminOnly: true },
 };
 
-/** Who Cloudflare Access signed in, or null. Without Access in front, nobody is signed in. */
-async function signedIn(env, ctx) {
-  const email = (await ctx.access?.getIdentity())?.email?.trim().toLowerCase();
+/** What still has to be set for these names, as a page, or null. */
+function setupProblem(env, tab, names) {
+  const missing = names.filter((name) => !(env[name] ?? "").trim());
+  if (!missing.length) return null;
+  return messagePage(tab, 500, "Not set up yet", `In the settings: ${missing.map((name) => `${name} is missing`).join("; ")}.`);
+}
+
+/** The person who is signed in, as { email, admin }, or null. */
+async function signedIn(request, env) {
+  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
+  const email = await signedInEmail(request, env);
   if (!email) return null;
   const admins = (env.ADMIN_EMAILS ?? "").toLowerCase().split(/[\s,;]+/);
   return { email, admin: admins.includes(email) };
@@ -293,6 +302,8 @@ async function signedIn(env, ctx) {
 async function handle(request, env, user) {
   const url = new URL(request.url);
   const tab = Object.hasOwn(FORMS, url.pathname) ? url.pathname : null;
+  const noSignIn = setupProblem(env, tab, ["ACCESS_TEAM", "ACCESS_AUD"]);
+  if (noSignIn) return noSignIn;
   if (!user) {
     return messagePage(tab, 403, "Sign-in needed", "This service only works for people who are signed in. If you weren't asked for your email, sign-in is not turned on in Cloudflare.");
   }
@@ -305,11 +316,8 @@ async function handle(request, env, user) {
   if (request.method === "POST" && request.headers.get("Origin") !== url.origin) {
     return messagePage(tab, 403, "Not saved", "Open the form here and try again.");
   }
-  const needed = ["GITHUB_TOKEN", ...(form.adminOnly ? ["ADMIN_EMAILS"] : [])];
-  const missing = needed.filter((name) => !(env[name] ?? "").trim());
-  if (missing.length) {
-    return messagePage(tab, 500, "Not set up yet", `In the Cloudflare settings: ${missing.map((name) => `${name} is missing`).join("; ")}.`);
-  }
+  const notReady = setupProblem(env, tab, ["GITHUB_TOKEN", ...(form.adminOnly ? ["ADMIN_EMAILS"] : [])]);
+  if (notReady) return notReady;
   if (form.adminOnly && !user.admin) {
     return messagePage(tab, 403, "Only for the admin", "You can record cleanings. Ask the admin to change plans, people or saved cleanings.");
   }
@@ -320,10 +328,10 @@ async function handle(request, env, user) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     let user = null;
     try {
-      user = await signedIn(env, ctx);
+      user = await signedIn(request, env);
       return render(await handle(request, env, user), user);
     } catch (error) {
       console.error(error);

@@ -12,7 +12,7 @@ Change people   → /people  admin only                 → data/people.json
 ```
 
 People sign in with their email address and a code that is sent to it, through
-[Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/).
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/).
 Only addresses on the allow list get a code. Nobody can sign up.
 
 ## Set it up
@@ -65,11 +65,16 @@ If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the reposito
 2. **Turn on emailed codes.** In **Zero Trust**, open **Integrations**, then **Identity
    providers**. If **One-time PIN** is not listed, choose **Add new identity provider**
    and add it.
-3. **Protect the forms.** Open **Workers & Pages**, then `froyo-recorder`, then
-   **Access**. Choose to protect this Worker, for **All traffic**. Allow only specific
-   **email addresses**, and list the admin and everyone who cleans. Don't allow
-   a whole domain such as `gmail.com`: that would let in everyone who has an address there.
-4. **Try it** in a private window. The admin sees all the tabs, and everyone else
+3. **Protect the forms.** In **Zero Trust**, open **Access controls**, then
+   **Applications**, and add a **self-hosted** application. Its public hostname is the
+   service's whole address, such as `froyo-recorder.<you>.workers.dev`, with no path. Give
+   it a policy with the action **Allow** that includes only **Emails**, and list the admin
+   and everyone who cleans. Don't allow a whole domain such as `gmail.com`: that would
+   let in everyone who has an address there.
+4. **Connect the service.** Set `ACCESS_TEAM` and `ACCESS_AUD` in `wrangler.toml`. The
+   file says what they are. The service checks that each visitor was signed in by exactly
+   this application. If you delete the application and make it again, `ACCESS_AUD` changes.
+5. **Try it** in a private window. The admin sees all the tabs, and everyone else
    only **Record**. An address that isn't on the list never gets a code, although
    the sign-in page doesn't say so.
 

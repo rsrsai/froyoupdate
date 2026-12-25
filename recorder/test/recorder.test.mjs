@@ -1,11 +1,14 @@
 // Run with: node --test recorder/test/recorder.test.mjs
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import recorder from "../src/index.mjs";
 import { addDays, dateIn, isRealDate, weekOf } from "../src/record.mjs";
+import { startFakeAccess } from "./fake-access.mjs";
 import { startFakeGitHub } from "./fake-github.mjs";
 
+const access = await startFakeAccess();
+after(() => access.close());
 const SITE = "https://recorder.example";
 const ADMIN = "admin@example.com";
 const USER = "user@example.com";
@@ -32,14 +35,16 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
     GITHUB_API: github.url,
     GITHUB_TOKEN: "test-token",
     ADMIN_EMAILS: ADMIN,
+    ACCESS_TEAM: access.team,
+    ACCESS_AUD: access.aud,
     LIMITER: { limit: async () => ({ success: true }) },
     ...extraEnv,
   };
   /** Signed in as the admin, unless told otherwise. Null is a visitor that Cloudflare Access didn't sign in. */
-  const send = async ({ as = ADMIN, origin = SITE, ...init }, path = "") => {
+  const send = async ({ as = ADMIN, token, origin = SITE, ...init }, path = "") => {
     const headers = init.method === "POST" && origin ? { Origin: origin } : {};
-    const ctx = as === null ? {} : { access: { aud: "test", getIdentity: async () => ({ email: as }) } };
-    const response = await recorder.fetch(new Request(`${SITE}/${path}`, { headers, ...init }), env, ctx);
+    if (token || as !== null) headers["Cf-Access-Jwt-Assertion"] = token ?? (await access.token(as));
+    const response = await recorder.fetch(new Request(`${SITE}/${path}`, { headers, ...init }), env);
     return { status: response.status, html: await response.text() };
   };
   return {
@@ -148,6 +153,51 @@ test("the admin is matched by the whole address, in any case, and can be several
   const { open } = await setup(t, {}, { ADMIN_EMAILS: `Second@Example.com, ${ADMIN}` });
   for (const as of [ADMIN, ADMIN.toUpperCase(), "second@example.com"]) assert.equal((await open("plan", { as })).status, 200, as);
   for (const as of [`x${ADMIN}`, `${ADMIN}.evil.example`, "example.com", ","]) assert.equal((await open("plan", { as })).status, 403, as);
+});
+
+test("only a token that Cloudflare Access signed for this service counts", async (t) => {
+  const { open, post, github } = await setup(t);
+  const past = Math.floor(Date.now() / 1000) - 3600;
+  const good = await access.token(ADMIN);
+  const [head, , tail] = good.split(".");
+  const payload = (part) => Buffer.from(JSON.stringify(part)).toString("base64url");
+  const bad = {
+    expired: await access.token(ADMIN, { exp: past }),
+    "never expires": await access.token(ADMIN, { exp: undefined }),
+    "not valid yet": await access.token(ADMIN, { nbf: past + 7200 }),
+    "another application": await access.token(ADMIN, { aud: ["other"] }),
+    "no application": await access.token(ADMIN, { aud: undefined }),
+    "another team": await access.token(ADMIN, { iss: "https://other.cloudflareaccess.com" }),
+    "no email": await access.token(undefined),
+    "unknown key": await access.token(ADMIN, {}, { kid: "nope" }),
+    unsigned: `${payload({ alg: "none" })}.${good.split(".")[1]}.`,
+    "changed after signing": `${head}.${payload({ iss: access.team, aud: [access.aud], email: ADMIN, exp: past + 7200 })}.${tail}`,
+    nonsense: "a.b",
+  };
+  for (const [name, token] of Object.entries(bad)) {
+    assert.equal((await open("plan", { token })).status, 403, name);
+    assert.equal((await post({}, { token })).status, 403, name);
+  }
+  assert.equal(github.commits.length, 0);
+  assert.equal((await open("plan", { token: good })).status, 200);
+});
+
+test("a new signing key is picked up", async (t) => {
+  const { open } = await setup(t);
+  assert.equal((await open("plan")).status, 200);
+  await access.addKey("second");
+  assert.equal((await open("plan", { token: await access.token(ADMIN, {}, {}, "second") })).status, 200);
+});
+
+test("without the sign-in settings nobody gets in", async (t) => {
+  for (const name of ["ACCESS_TEAM", "ACCESS_AUD"]) {
+    const { open, post, github } = await setup(t, {}, { [name]: "" });
+    const { status, html } = await open("plan");
+    assert.equal(status, 500);
+    assert.ok(html.includes(`${name} is missing`));
+    assert.equal((await post()).status, 500);
+    assert.equal(github.commits.length, 0);
+  }
 });
 
 test("a form sent from another site saves nothing", async (t) => {

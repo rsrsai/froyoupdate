@@ -10,6 +10,11 @@ keep_vars = true
 [vars]
 REPO = "rsrsai/froyoupdate"
 BRANCH = "main"
+# Which Cloudflare Access application signs people in. Neither value is secret.
+#   ACCESS_TEAM  such as "https://<team name>.cloudflareaccess.com", without a slash at the end
+#   ACCESS_AUD   the application's "Application Audience (AUD) Tag"
+ACCESS_TEAM = ""
+ACCESS_AUD = ""
 
 # Requests per signed-in person, per 60 seconds.
 [[ratelimits]]
