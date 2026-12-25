@@ -7,7 +7,7 @@ import vm from "node:vm";
 // The rules are a script inside the page, so take them out and run them here.
 const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const [, rules] = page.match(/<script id="rules">([\s\S]*?)<\/script>/);
-const { addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries })`);
+const { addDays, editLink, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, editLink, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries })`);
 
 test("a week runs Monday to Sunday, across a new year", () => {
   assert.equal(mondayOf("2026-12-21"), "2026-12-21");
@@ -41,6 +41,10 @@ test("the record link carries what is known", () => {
     "https://example.com/?machine=m3&person=p%263&person=p4&cleaned_on=2026-12-22",
   );
   assert.equal(recordLink("https://example.com", { machine: "m3", people: [] }), "https://example.com/?machine=m3");
+});
+
+test("the edit link names the week and the machine", () => {
+  assert.equal(editLink("https://example.com", "2026-12-21", "machine-4"), "https://example.com/edit?week=2026-12-21&machine=machine-4");
 });
 
 test("the people link points to its form", () => {

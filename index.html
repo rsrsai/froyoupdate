@@ -70,6 +70,8 @@ table { width: 100%; margin-top: 16px; border-collapse: collapse; }
 th, td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 th { color: var(--soft); font-size: .875rem; }
 .missed td:nth-child(3) { font-weight: 700; }
+.recorded { display: flex; flex-wrap: wrap; column-gap: 16px; }
+.cleaned .plain { color: inherit; justify-self: start; padding-block: 8px 4px; }
 td .plain { margin-block: -10px; }
 #history-note { margin-block: 16px; color: var(--soft); }
 
@@ -203,6 +205,13 @@ function recordLink(recorderUrl, { machine, people, cleanedOn }) {
   return url.href;
 }
 
+function editLink(recorderUrl, week, machine) {
+  const url = new URL("/edit", recorderUrl);
+  url.searchParams.set("week", week);
+  url.searchParams.set("machine", machine);
+  return url.href;
+}
+
 const peopleLink = (recorderUrl) => new URL("/people", recorderUrl).href;
 
 function planLink(recorderUrl, week) {
@@ -278,6 +287,12 @@ const markLinks = (entry, text, className, cleanedOn) =>
   RECORDER_URL ? [link(recordLink(RECORDER_URL, { ...entry, cleanedOn }), text, className)] : [];
 const planLinks = (week, text, className) =>
   RECORDER_URL ? [link(planLink(RECORDER_URL, week), text, className)] : [];
+const editLinks = (week, machine) => {
+  if (!RECORDER_URL) return [];
+  const edit = link(editLink(RECORDER_URL, week, machine), "Edit", "plain");
+  edit.setAttribute("aria-label", `Edit the cleaning of ${machineName(machine)}, ${weekRange(week)}`);
+  return [edit];
+};
 
 function calendarTitle(week) {
   const offset = { [addDays(state.week, -7)]: "Last", [state.week]: "This", [addDays(state.week, 7)]: "Next" }[week];
@@ -328,7 +343,7 @@ function renderCalendar() {
       day.setAttribute("aria-current", "date");
     }
     day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, people }) =>
-      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${names(people)}` }))));
+      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${names(people)}` }), ...editLinks(week, machine))));
     return day;
   }));
 }
@@ -381,7 +396,7 @@ function historyRows(week) {
   const canRecord = addDays(week, 6) >= addDays(state.today, -RECORD_WITHIN_DAYS);
   return weekEntries(turnsFor(week), record?.cleanings ?? []).map((entry) => {
     const { machine, people, cleaning } = entry;
-    if (cleaning) return row(weekRange(week), machineName(machine), names(people), formatDate(cleaning.cleanedOn, longDate));
+    if (cleaning) return row(weekRange(week), machineName(machine), names(people), el("span", { className: "recorded" }, formatDate(cleaning.cleanedOn, longDate), ...editLinks(week, machine)));
     const missed = row(
       weekRange(week),
       machineName(machine),
