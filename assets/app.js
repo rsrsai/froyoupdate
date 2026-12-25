@@ -69,8 +69,11 @@ function renderThisWeek() {
   const planDone = plan && cleanings.some((cleaning) => cleaning.machine === plan.machine);
 
   $("this-range").textContent = weekRange(week);
+  const { startWeek } = state.rotation;
   $("this-machine").textContent = plan ? machineName(plan.machine) : "Nobody is scheduled";
-  $("this-person").textContent = plan ? `${personName(plan.person)}’s turn to clean` : "";
+  $("this-person").textContent = plan
+    ? `${personName(plan.person)}’s turn to clean`
+    : week < startWeek ? `The rotation starts on ${formatDate(startWeek, { weekday: "long", day: "numeric", month: "long" })}` : "";
 
   const status = [];
   if (record?.error) {
