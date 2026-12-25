@@ -1,16 +1,35 @@
 # Weekly cleaning reminder
 
 The [Cleaning reminder workflow](../.github/workflows/cleaning-reminder.yml)
-opens a GitHub issue that says who cleans which machine next week. It works the
-turn out from `data/rotation.json`, `data/machines.json` and `data/people.json`.
+emails the person who cleans next week and says which machine. It works the turn
+out from `data/rotation.json`, `data/machines.json` and `data/people.json`.
 
 - **When:** Fridays at 9:07 AM UTC, for the week that starts on the next Monday.
   This is a guess to confirm. Change `cron` and `timezone` in the workflow.
-- **Who sees it:** everyone who watches the repository. If the person has a
-  `github` login in `data/people.json`, the issue also mentions them.
+- **Who gets it:** only the person whose turn it is. This is a guess to confirm.
 - **Placeholder data:** scheduled runs send nothing while any of the three files
   has `"placeholder": true`.
-- **Repeat runs:** a week that already has a reminder does not get a second one.
+
+## Set up the email
+
+This repository is public, so never put an address or password in a file. Save
+them under **Settings > Secrets and variables > Actions**, as repository secrets:
+
+| Secret | Holds |
+| --- | --- |
+| `MAIL_USERNAME` | The address that sends the reminder |
+| `MAIL_PASSWORD` | Its password. For Gmail, an [app password](https://support.google.com/accounts/answer/185833), not the normal one |
+| `REMINDER_EMAILS` | Each person's `id` from `data/people.json` and their address |
+
+`REMINDER_EMAILS` looks like this:
+
+```json
+{ "person-1": "first@example.com", "person-2": "second@example.com" }
+```
+
+The sender is assumed to be Gmail. For another provider, add a repository
+**variable** named `MAIL_HOST` with its mail server, which must accept a
+password over SSL on port 465.
 
 ## Try it
 
@@ -22,7 +41,7 @@ python3 -m unittest discover tests
 ```
 
 On GitHub, open **Actions > Cleaning reminder > Run workflow**. It only shows the
-text unless you tick the box to open the issue.
+text unless you tick the box to send the email.
 
 GitHub turns off scheduled workflows in a public repository after 60 days
 without activity. If that happens, turn it back on from the Actions tab.

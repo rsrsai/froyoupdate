@@ -9,13 +9,12 @@ on:
   workflow_dispatch:
     inputs:
       send:
-        description: Open the issue (leave off for a dry run that only shows the text)
+        description: Send the email (leave off for a dry run that only shows the text)
         type: boolean
         default: false
 
 permissions:
   contents: read
-  issues: write
 
 concurrency: cleaning-reminder
 
@@ -32,23 +31,17 @@ jobs:
           python3 scripts/cleaning_reminder.py --json > "$RUNNER_TEMP/reminder.json"
           jq -r '"## \(.title)\n\n\(.body)"' "$RUNNER_TEMP/reminder.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # GUESS: the reminder is a GitHub issue. To use another channel, replace this step.
-      - name: Open the issue
+      - name: Email the reminder
         if: github.event_name == 'schedule' || inputs.send
         env:
-          GH_TOKEN: ${{ github.token }}
+          MAIL_HOST: ${{ vars.MAIL_HOST }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          REMINDER_EMAILS: ${{ secrets.REMINDER_EMAILS }}
         run: |
           reminder="$RUNNER_TEMP/reminder.json"
           if [ "$GITHUB_EVENT_NAME" = schedule ] && jq -e .placeholder "$reminder" > /dev/null; then
             echo "::notice::Not sent, because the data files are still marked as placeholders."
             exit 0
           fi
-          week="$(jq -r .week "$reminder")"
-          sent="$(gh api -X GET "repos/$GITHUB_REPOSITORY/issues" -f state=all \
-            -f creator='github-actions[bot]' -f per_page=100 --jq '.[].title')"
-          if grep -qF "Cleaning reminder for the week of $week:" <<< "$sent"; then
-            echo "::notice::The reminder for the week of $week was already sent."
-            exit 0
-          fi
-          jq '{title, body}' "$reminder" |
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" --input - --jq .html_url
+          python3 scripts/send_reminder.py < "$reminder"

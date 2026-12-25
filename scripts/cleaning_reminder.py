@@ -2,19 +2,17 @@
 """Work out who cleans which machine next week and write the reminder text.
 
 Reads data/machines.json, data/people.json and data/rotation.json. It only
-prints the reminder; .github/workflows/cleaning-reminder.yml sends it.
+prints the reminder; scripts/send_reminder.py emails it.
 """
 
 import argparse
 import json
-import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
-GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}")
 
 
 def monday_of(day):
@@ -59,22 +57,15 @@ def build_reminder(data_dir, today=None):
     machine = find(machines["machines"], machine_id, "machine")
     person = find(people["people"], person_id, "person")
 
-    who = person["name"]
-    login = person.get("github")
-    if login:
-        if not GITHUB_LOGIN.fullmatch(login):
-            raise ValueError(f"{person_id} has an invalid GitHub login")
-        who += f" (@{login})"
-
     placeholder = any(f.get("placeholder", False) for f in (rotation, machines, people))
     body = (
-        f"Next week **{who}** cleans **{machine['name']}**.\n\n"
+        f"Next week {person['name']} cleans {machine['name']}.\n\n"
         f"The week runs from Monday {week} to Sunday {week + timedelta(days=6)}.\n"
     )
     if placeholder:
-        body = "> This uses placeholder data, so the names are made up.\n\n" + body
+        body = "This uses placeholder data, so the names are made up.\n\n" + body
     return {
-        "week": week.isoformat(),
+        "person": person_id,
         "title": f"Cleaning reminder for the week of {week}: {person['name']}, {machine['name']}",
         "body": body,
         "placeholder": placeholder,

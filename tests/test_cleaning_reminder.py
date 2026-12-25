@@ -15,8 +15,7 @@ class ReminderTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name)
         self.write("machines", {"machines": [{"id": f"m{i}", "name": f"Machine {i}"} for i in (1, 2, 3)]})
-        self.people = [{"id": f"p{i}", "name": f"Person {i}"} for i in (1, 2, 3, 4)]
-        self.write("people", {"people": self.people})
+        self.write("people", {"people": [{"id": f"p{i}", "name": f"Person {i}"} for i in (1, 2, 3, 4)]})
         self.rotation = {"timezone": "UTC", "startWeek": "2026-12-07",
                          "machineOrder": ["m1", "m2", "m3"], "personOrder": ["p1", "p2", "p3", "p4"]}
         self.write("rotation", self.rotation)
@@ -37,15 +36,6 @@ class ReminderTest(unittest.TestCase):
         self.assertIn("2026-12-07: Person 1, Machine 1", self.title("2026-12-04"))
         with self.assertRaisesRegex(ValueError, "rotation starts"):
             self.title("2026-11-27")
-
-    def test_mentions_a_valid_login_only(self):
-        self.people[3]["github"] = "octo-cat"
-        self.write("people", {"people": self.people})
-        self.assertIn("Person 4 (@octo-cat)", build_reminder(self.data, date(2026, 12, 25))["body"])
-        self.people[3]["github"] = "a/b @c"
-        self.write("people", {"people": self.people})
-        with self.assertRaisesRegex(ValueError, "invalid GitHub login"):
-            self.title("2026-12-25")
 
     def test_unknown_id_and_placeholder(self):
         self.write("rotation", {**self.rotation, "placeholder": True})
