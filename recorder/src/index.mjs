@@ -216,7 +216,7 @@ async function editForm(request, env, url, lists, user) {
         await save(env, weekFile(week), `Remove ${about}`, (file) => changeInWeek(file, week, original, null));
         return removedPage(lists, original);
       }
-      const checked = signed(validateCleaning(form, lists, { unchangedDate: original.cleanedOn }), user);
+      const checked = signed(validateCleaning(form, lists, original), user);
       const newWeek = weekOf(checked.cleanedOn);
       const check = async (trial) => {
         const file = (await readFile(env, weekFile(week)))?.json;
@@ -259,15 +259,17 @@ async function planForm(request, env, url, lists) {
   const week = isRealDate(field("week")) ? field("week") : weekOf(lists.today);
   // People ticked under a machine that is not ticked are hidden on the form, so they don't count.
   const shown = field("shown").split(" ").filter(Boolean);
-  const planned = data.getAll("machine").map(String);
-  const turns = [...new Set(planned)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
+  const ticked = data.getAll("machine").map(String);
+  const turns = [...new Set(ticked)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
   const cleaned = await cleanedIn(env, week, lists.today);
   return submit({
     again: (problem) => planPage(lists, week, turns, cleaned, problem),
     attempt: async () => {
-      if (!shown.length || planned.some((id) => !shown.includes(id))) {
+      if (!shown.length || ticked.some((id) => !shown.includes(id))) {
         throw new Rejection("This form is out of date. Open the plan again from the cleaning page.");
       }
+      const planned = (lists.weeks[week] ?? []).some((turn) => shown.includes(turn.machine));
+      if (!turns.length && !planned) throw new Rejection("Tick at least one machine.");
       const checked = validatePlan(field("week"), turns, lists);
       await save(env, "data/schedule.json", `Plan the week of ${week}`, (file) =>
         replaceWeek(file, week, withUnshown(file.weeks?.[week] ?? [], checked, shown, lists.machines)),

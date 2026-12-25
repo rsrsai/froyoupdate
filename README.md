@@ -91,8 +91,8 @@ The first recorded cleaning creates the `data/cleanings/` folder. For example,
 - `machine` and `people` say what really happened, which may differ from the
   schedule, for example after a swap.
 - `cleanedOn` is the date of the cleaning and falls inside that week.
-- `startedAt` and `endedAt` are optional times on a 24-hour clock, in the timezone of the
-  schedule. An end before the start is after midnight.
+- `startedAt` and `endedAt` are times on a 24-hour clock, in the timezone of the
+  schedule. An end before the start is after midnight. Older entries have no times.
 - `updatedBy` is the person who last saved the entry in the forms. It is missing on entries
   from before that was kept, or if their email is linked to nobody.
 - Older entries hold one `"person"` instead of `people`. Both work.

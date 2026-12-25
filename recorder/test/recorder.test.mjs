@@ -16,7 +16,10 @@ const USER = "user@example.com";
 const TODAY = dateIn("UTC", new Date());
 const NEXT = addDays(weekOf(TODAY), 7);
 const FILE = `data/cleanings/${weekOf(TODAY)}.json`;
-const record = (machine, people, cleanedOn = TODAY) => ({ machine, people: [people].flat(), cleanedOn });
+const TIMES = { startedAt: "09:00", endedAt: "09:30" };
+const record = (machine, people, cleanedOn = TODAY) => ({ machine, people: [people].flat(), cleanedOn, ...TIMES });
+/** A record from before times were kept. */
+const untimed = (machine, people, cleanedOn = TODAY) => ({ machine, people: [people].flat(), cleanedOn });
 
 /** Form fields, where a list stands for several boxes ticked with the same name. */
 const encode = (fields) =>
@@ -55,7 +58,7 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
       send({
         ...who,
         method: "POST",
-        body: encode({ machine: "m1", person: "p1", cleaned_on: TODAY, ...fields }),
+        body: encode({ machine: "m1", person: "p1", cleaned_on: TODAY, started_at: "09:00", ended_at: "09:30", ...fields }),
       }),
     plan: (fields = {}, who = {}) =>
       send(
@@ -76,6 +79,8 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
             machine: original.machine,
             person: original.people ?? original.person,
             cleaned_on: original.cleanedOn,
+            started_at: original.startedAt ?? "",
+            ended_at: original.endedAt ?? "",
             action: "save",
             ...fields,
           }),
@@ -303,10 +308,10 @@ test("the plan form offers every week, starting with this one", async (t) => {
 test("saving a plan replaces only that week and keeps the weeks in order", async (t) => {
   const { plan, schedule, github } = await setup(t);
   const later = addDays(NEXT, 7);
-  assert.equal((await plan({ week: later, machine: ["m1", "m2"], "who:m1": ["p1", "p2"] })).status, 200);
+  assert.equal((await plan({ week: later, machine: ["m1", "m2"], "who:m1": ["p1", "p2"], "who:m2": "p2" })).status, 200);
   assert.deepEqual(schedule(), {
     timezone: "UTC",
-    weeks: { [weekOf(TODAY)]: [], [NEXT]: [{ machine: "m1" }], [later]: [{ machine: "m1", people: ["p1", "p2"] }, { machine: "m2" }] },
+    weeks: { [weekOf(TODAY)]: [], [NEXT]: [{ machine: "m1" }], [later]: [{ machine: "m1", people: ["p1", "p2"] }, { machine: "m2", people: ["p2"] }] },
   });
   assert.deepEqual(Object.keys(schedule().weeks), [weekOf(TODAY), NEXT, later]);
   await plan({ week: later, machine: [] });
@@ -318,7 +323,7 @@ test("saving a plan replaces only that week and keeps the weeks in order", async
 test("machines already cleaned that week are not offered, and keep their plan", async (t) => {
   const week = weekOf(TODAY);
   const { open, plan, post, schedule } = await setup(t);
-  await plan({ week, machine: ["m1", "m2"] });
+  await plan({ week, machine: ["m1", "m2"], "who:m2": "p1" });
   await post();
   const { html } = await open(`plan?week=${week}`);
   assert.match(html, /Already cleaned: One\./);
@@ -437,7 +442,7 @@ test("a record in the old format can be opened and corrected, and others stay as
   assert.equal((await edit(OLD)).status, 200);
   assert.equal(github.commits.length, 0, "nothing changed");
   assert.equal((await edit(OLD, { person: ["p1", "p2"] })).status, 200);
-  assert.deepEqual(saved().cleanings, [record("m1", ["p1", "p2"]), other]);
+  assert.deepEqual(saved().cleanings, [untimed("m1", ["p1", "p2"]), other]);
 });
 
 test("a cleaning can have a start and end time, which can be corrected", async (t) => {
@@ -446,16 +451,36 @@ test("a cleaning can have a start and end time, which can be corrected", async (
   const times = { ...record("m1", "p1"), startedAt: "09:05", endedAt: "13:30" };
   assert.deepEqual(saved().cleanings, [times]);
   assert.match((await open(`edit?week=${weekOf(TODAY)}&machine=m1`)).html, /name="started_at"[^>]*value="09:05"/);
-  assert.equal((await edit(record("m1", "p1"), { started_at: "10:00" })).status, 422, "opened before the times were there");
-  assert.equal((await edit(times, { started_at: "", ended_at: "13:45" })).status, 200);
-  assert.deepEqual(saved().cleanings, [{ ...record("m1", "p1"), endedAt: "13:45" }]);
-  assert.equal((await post({ machine: "m2", started_at: "23:40", ended_at: "00:20" })).status, 200, "past midnight");
+  assert.equal((await edit(record("m1", "p1"))).status, 422, "opened before the times were changed");
+  const corrected = { ...times, startedAt: "23:40", endedAt: "00:20" };
+  assert.equal((await edit(times, { started_at: "23:40", ended_at: "00:20" })).status, 200, "past midnight");
+  assert.deepEqual(saved().cleanings, [corrected]);
 
   const commits = github.commits.length;
-  for (const [started_at, ended_at] of [["14:00", "13:50"], ["14:00", "02:30"], ["25:00", ""], ["", "9:5"], ["x", ""]]) {
-    assert.equal((await edit({ ...record("m1", "p1"), endedAt: "13:45" }, { started_at, ended_at })).status, 422, `${started_at} ${ended_at}`);
+  for (const [started_at, ended_at] of [["14:00", "13:50"], ["14:00", "02:30"], ["25:00", "09:00"], ["09:00", "9:5"], ["x", "y"], ["", ""], ["", "09:00"]]) {
+    assert.equal((await edit(corrected, { started_at, ended_at })).status, 422, `${started_at} ${ended_at}`);
   }
   assert.equal(github.commits.length, commits);
+});
+
+test("the forms say everything that is still missing, and keep what was filled in", async (t) => {
+  const { post, plan, edit, open, github, saved } = await setup(t, weekWith(OLD));
+  const empty = await post({ machine: "", person: [], cleaned_on: "", started_at: "", ended_at: "" });
+  assert.equal(empty.status, 422);
+  assert.match(empty.html, /Still to fill in: the machine, who cleaned it, the date, the start time, the end time\./);
+  const one = await post({ machine: "m2", ended_at: "" });
+  assert.match(one.html, /Still to fill in: the end time\./);
+  assert.match(one.html, /value="m2" selected/);
+  assert.match(one.html, /name="started_at"[^>]* required value="09:00"/);
+  assert.match((await plan({ "who:m1": [] })).html, /Still to fill in: who cleans One\./);
+  assert.match((await plan({ week: addDays(NEXT, 7), machine: [] })).html, /Tick at least one machine\./);
+  assert.equal(github.commits.length, 0);
+
+  // OLD is from before times were kept, so it can stay without them, but not with only one.
+  assert.doesNotMatch((await open(`edit?week=${weekOf(TODAY)}&machine=m1`)).html, /name="started_at"[^>]* required/);
+  assert.match((await edit(OLD, { started_at: "09:00" })).html, /Still to fill in: the end time\./);
+  assert.equal((await edit(OLD, { person: "p2" })).status, 200);
+  assert.deepEqual(saved().cleanings, [untimed("m1", "p2")]);
 });
 
 test("every form has the same tabs, with its own marked", async (t) => {
@@ -504,7 +529,7 @@ test("a corrected date can move a record to another week", async (t) => {
   assert.equal((await edit(OLD, { cleaned_on: earlier })).status, 200);
   assert.deepEqual(saved().cleanings, []);
   const moved = JSON.parse(github.files.get(`data/cleanings/${weekOf(earlier)}.json`));
-  assert.deepEqual(moved, { week: weekOf(earlier), cleanings: [record("m1", "p1", earlier)] });
+  assert.deepEqual(moved, { week: weekOf(earlier), cleanings: [untimed("m1", "p1", earlier)] });
 });
 
 test("an edit is refused if it clashes or is out of date", async (t) => {
@@ -527,7 +552,7 @@ test("a record older than the limit can be corrected if its date stays", async (
   const old = { ...OLD, cleanedOn: day };
   const { edit, github } = await setup(t, { [file]: JSON.stringify({ week: weekOf(day), cleanings: [old] }) });
   assert.equal((await edit(old, { person: "p2" })).status, 200);
-  assert.deepEqual(JSON.parse(github.files.get(file)).cleanings, [record("m1", "p2", day)]);
+  assert.deepEqual(JSON.parse(github.files.get(file)).cleanings, [untimed("m1", "p2", day)]);
 });
 
 test("dates follow the timezone, and weeks start on Monday", () => {

@@ -74,10 +74,10 @@ function inline(entry) {
   return `{ ${Object.entries(entry).map(([key, value]) => `${JSON.stringify(key)}: ${text(value)}`).join(", ")} }`;
 }
 
-/** Checks the optional times. An end before the start is after midnight, unless that takes too long to be true. */
+/** Checks the times. An end before the start is after midnight, unless that takes too long to be true. */
 function checkTimes({ startedAt, endedAt }) {
   if ([startedAt, endedAt].some((time) => time && !isRealTime(time))) {
-    throw new Rejection("Enter the times as hours and minutes, or leave them empty.");
+    throw new Rejection("Enter the times as hours and minutes.");
   }
   if (startedAt && endedAt) {
     const [start, end] = [startedAt, endedAt].map((time) => time.slice(0, 2) * 60 + Number(time.slice(3)));
@@ -88,21 +88,33 @@ function checkTimes({ startedAt, endedAt }) {
   return { ...(startedAt && { startedAt }), ...(endedAt && { endedAt }) };
 }
 
+/** Whether a cleaning was saved before times were recorded. */
+export const lacksTimes = (entry) => !entry.startedAt && !entry.endedAt;
+
 /**
  * Checks a submitted cleaning. The result still lacks anyone whose initials were typed, since
- * they may not have an id yet. A correction that keeps its date may be of any age.
+ * they may not have an id yet. A correction that keeps its date may be of any age, and may leave
+ * out the times if the saved cleaning is from before they were recorded.
  */
-export function validateCleaning(form, { machines, people, today }, { unchangedDate } = {}) {
+export function validateCleaning(form, { machines, people, today }, original) {
+  const timesNeeded = !original || !lacksTimes(original) || form.startedAt || form.endedAt;
+  const missing = [
+    !form.machine && "the machine",
+    !form.people.length && !form.newPerson && "who cleaned it",
+    !form.cleanedOn && "the date",
+    timesNeeded && !form.startedAt && "the start time",
+    timesNeeded && !form.endedAt && "the end time",
+  ].filter(Boolean);
+  if (missing.length) throw new Rejection(`Still to fill in: ${missing.join(", ")}.`);
   const machine = machines.find((m) => m.id === form.machine);
   if (!machine) throw new Rejection("Choose a machine from the list.");
   if (form.people.some((id) => !people.some((p) => p.id === id))) {
     throw new Rejection("Choose people from the list.");
   }
   if (form.newPerson) checkName(form.newPerson);
-  else if (!form.people.length) throw new Rejection("Choose who cleaned it, or type their initials.");
   if (!isRealDate(form.cleanedOn)) throw new Rejection("Enter the date it was cleaned.");
   if (form.cleanedOn > today) throw new Rejection("The date is in the future.");
-  if (form.cleanedOn < oldestCleaning(today) && form.cleanedOn !== unchangedDate) {
+  if (form.cleanedOn < oldestCleaning(today) && form.cleanedOn !== original?.cleanedOn) {
     throw new Rejection(`The date is more than ${OLDEST_CLEANING_DAYS} days ago. Check the year.`);
   }
   return { machine: machine.id, people: [...new Set(form.people)], cleanedOn: form.cleanedOn, ...checkTimes(form) };
@@ -164,17 +176,19 @@ export function plannableWeeks(today) {
   return weeks;
 }
 
-/** Checks a submitted plan: for each machine to clean, the ids of the people, or none if undecided. */
+/** Checks a submitted plan: for each machine to clean, the ids of the people. */
 export function validatePlan(week, turns, { machines, people, today }) {
   if (!isRealDate(week) || weekOf(week) !== week || !canPlan(week, today)) {
     throw new Rejection("That week can't be planned. Choose this week or a later one.");
   }
+  const undecided = turns.filter((turn) => !turn.people.length).map((turn) => machines.find((m) => m.id === turn.machine)?.name);
+  if (undecided.some(Boolean)) throw new Rejection(`Still to fill in: who cleans ${undecided.filter(Boolean).join(", ")}.`);
   return turns.map((turn) => {
     if (!machines.some((m) => m.id === turn.machine)) throw new Rejection("Choose machines from the list.");
     if (turn.people.some((id) => !people.some((p) => p.id === id))) {
       throw new Rejection("Choose people from the list.");
     }
-    return { machine: turn.machine, ...(turn.people.length && { people: [...new Set(turn.people)] }) };
+    return { machine: turn.machine, people: [...new Set(turn.people)] };
   });
 }
 
