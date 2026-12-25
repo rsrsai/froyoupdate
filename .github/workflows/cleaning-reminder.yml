@@ -2,10 +2,10 @@ name: Cleaning reminder
 
 on:
   schedule:
-    # GUESS: Friday just after 9 AM. The day, time and timezone are not confirmed.
+    # GUESS: Friday just after 9 AM. The day and time are not confirmed.
     # Not on the hour, because GitHub delays scheduled runs most at that time.
     - cron: "7 9 * * 5"
-      timezone: "UTC"
+      timezone: "America/New_York"
   workflow_dispatch:
     inputs:
       send:

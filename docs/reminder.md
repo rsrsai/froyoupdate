@@ -4,8 +4,8 @@ The [Cleaning reminder workflow](../.github/workflows/cleaning-reminder.yml)
 emails the person who cleans next week and says which machine. It works the turn
 out from `data/rotation.json`, `data/machines.json` and `data/people.json`.
 
-- **When:** Fridays at 9:07 AM UTC, for the week that starts on the next Monday.
-  This is a guess to confirm. Change `cron` and `timezone` in the workflow.
+- **When:** Fridays at 9:07 AM US Eastern time, for the week that starts on the next Monday.
+  The day and time are guesses to confirm. Change `cron` and `timezone` in the workflow.
 - **Who gets it:** only the person whose turn it is. This is a guess to confirm.
 - **Placeholder data:** scheduled runs send nothing while any of the three files
   has `"placeholder": true`.
