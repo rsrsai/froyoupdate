@@ -1,10 +1,12 @@
 // Four forms that save to git, for people without a GitHub account:
-//   /      records a cleaning, with the code that the cleaners share
-//   /edit  lists the recorded cleanings, and corrects or removes one, with the planner's code
-//   /plan  sets which machines are cleaned in a week and by whom, with the planner's code
-//   /people  changes the names of the people who clean, with the planner's code
-// The codes are the only access check. They are checked before anything is written.
+//   /      records a cleaning, for everyone who can sign in
+//   /edit  lists the recorded cleanings, and corrects or removes one, for the admin
+//   /plan  sets which machines are cleaned in a week and by whom, for the admin
+//   /people  changes the names of the people who clean, for the admin
+// Cloudflare Access signs people in with an emailed code, and only lets in the emails on
+// its allow list. This service checks who they are before it shows or saves anything.
 
+import { signedInEmail } from "./access.mjs";
 import { listFiles, readFile, writeFile } from "./github.mjs";
 import {
   editListPage,
@@ -15,6 +17,7 @@ import {
   peopleSavedPage,
   planPage,
   planSavedPage,
+  render,
   savedPage,
 } from "./page.mjs";
 import { changePeople, findByName } from "./people.mjs";
@@ -34,17 +37,8 @@ import {
   weekOf,
 } from "./record.mjs";
 
-const MIN_CODE_LENGTH = 12;
 const ATTEMPTS = 4;
 const WEEKS_LISTED = 10; // Each is a request to GitHub, and Cloudflare limits those per visit.
-
-async function sameText(a, b) {
-  // Comparing hashes takes the same time wherever the texts differ.
-  const [x, y] = await Promise.all(
-    [a, b].map(async (text) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))),
-  );
-  return x.reduce((difference, byte, i) => difference | (byte ^ y[i]), 0) === 0;
-}
 
 async function loadLists(env) {
   const [machines, people, schedule] = await Promise.all(
@@ -82,10 +76,7 @@ function fieldReader(data) {
 }
 
 /** Saves and returns the answer page, or shows the form again with what went wrong. */
-async function submit({ code, expected, attempt, again }) {
-  if (!(await sameText(code, expected.trim()))) {
-    return again({ problem: "That code is not right. Nothing was saved.", status: 403 });
-  }
+async function submit({ attempt, again }) {
   try {
     return await attempt();
   } catch (error) {
@@ -140,11 +131,8 @@ async function cleaningForm(request, env, url) {
     });
   }
 
-  const data = await request.formData();
-  const form = readCleaning(data);
+  const form = readCleaning(await request.formData());
   return submit({
-    code: fieldReader(data)("code"),
-    expected: env.RECORD_CODE,
     again: (problem) => formPage(lists, form, problem),
     attempt: async () => {
       const checked = validateCleaning(form, lists);
@@ -213,8 +201,6 @@ async function editForm(request, env, url) {
   const week = weekOf(original.cleanedOn);
   const about = `cleaning of ${original.machine} on ${original.cleanedOn}`;
   return submit({
-    code: field("code"),
-    expected: env.PLAN_CODE,
     again: (problem) => editPage(lists, original, form, problem),
     attempt: async () => {
       if (field("action") === "remove") {
@@ -261,8 +247,6 @@ async function planForm(request, env, url) {
   const planned = data.getAll("machine").map(String);
   const turns = [...new Set(planned)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
   return submit({
-    code: field("code"),
-    expected: env.PLAN_CODE,
     again: (problem) => planPage(lists, week, turns, problem),
     attempt: async () => {
       // Without this, a form opened before the machines changed would silently unplan the missing ones.
@@ -287,60 +271,74 @@ async function peopleForm(request, env) {
   );
   const added = data.getAll("added").map((value) => String(value).trim()).filter(Boolean).slice(0, 10);
   return submit({
-    code: field("code"),
-    expected: env.PLAN_CODE,
     again: (problem) => peoplePage(lists, names, added, problem),
     attempt: async () => peopleSavedPage(await savePeople(env, { renames: names, added })),
   });
 }
 
-/** What still has to be set in Cloudflare. Names settings but never shows their values. */
-function setupProblems(env, codeName) {
-  const set = (name) => (env[name] ?? "").trim();
-  const missing = ["GITHUB_TOKEN", codeName].filter((name) => !set(name));
-  if (missing.length) return missing.map((name) => `${name} is missing`);
-  const problems = [];
-  if (set(codeName).length < MIN_CODE_LENGTH) {
-    problems.push(`${codeName} needs at least ${MIN_CODE_LENGTH} characters`);
-  }
-  // The same code for both would let every cleaner change the plan.
-  if (set("RECORD_CODE") === set("PLAN_CODE")) problems.push("RECORD_CODE and PLAN_CODE must be different");
-  return problems;
-}
-
 const FORMS = {
-  "/": { show: cleaningForm, secret: "RECORD_CODE" },
-  "/edit": { show: editForm, secret: "PLAN_CODE" },
-  "/plan": { show: planForm, secret: "PLAN_CODE" },
-  "/people": { show: peopleForm, secret: "PLAN_CODE" },
+  "/": { show: cleaningForm },
+  "/edit": { show: editForm, adminOnly: true },
+  "/plan": { show: planForm, adminOnly: true },
+  "/people": { show: peopleForm, adminOnly: true },
 };
 
-async function handle(request, env) {
-  const url = new URL(request.url);
-  const form = Object.hasOwn(FORMS, url.pathname) ? FORMS[url.pathname] : null;
-  if (!form) return messagePage(null, 404, "Not found", "There is nothing at this address.");
-  if (request.method !== "GET" && request.method !== "POST") {
-    return messagePage(url.pathname, 405, "Not allowed", "This address only shows and saves the form.");
-  }
-  const problems = setupProblems(env, form.secret);
-  if (problems.length) {
-    return messagePage(url.pathname, 500, "Not set up yet", `In the Cloudflare settings: ${problems.join("; ")}.`);
-  }
+/** What still has to be set for these names, as a page, or null. */
+function setupProblem(env, tab, names) {
+  const missing = names.filter((name) => !(env[name] ?? "").trim());
+  if (!missing.length) return null;
+  return messagePage(tab, 500, "Not set up yet", `In the settings: ${missing.map((name) => `${name} is missing`).join("; ")}.`);
+}
 
-  const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  if (!(await env.LIMITER.limit({ key: visitor })).success) {
-    return messagePage(url.pathname, 429, "Too many tries", "Wait a minute, then go back and try again.");
+/** The person who is signed in, as { email, admin }, or null. */
+async function signedIn(request, env) {
+  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
+  const email = await signedInEmail(request, env);
+  if (!email) return null;
+  const admins = (env.ADMIN_EMAILS ?? "").toLowerCase().split(/[\s,;]+/);
+  return { email, admin: admins.includes(email) };
+}
+
+async function handle(request, env, user) {
+  const url = new URL(request.url);
+  const tab = Object.hasOwn(FORMS, url.pathname) ? url.pathname : null;
+  const noSignIn = setupProblem(env, tab, ["ACCESS_TEAM", "ACCESS_AUD"]);
+  if (noSignIn) return noSignIn;
+  if (!user) {
+    return messagePage(tab, 403, "Sign-in needed", "This service only works for people who are signed in. If you weren't asked for your email, sign-in is not turned on in Cloudflare.");
+  }
+  if (!tab) return messagePage(null, 404, "Not found", "There is nothing at this address.");
+  const form = FORMS[tab];
+  if (request.method !== "GET" && request.method !== "POST") {
+    return messagePage(tab, 405, "Not allowed", "This address only shows and saves the form.");
+  }
+  // The sign-in cookie comes along with a form sent by any other site, so only accept our own.
+  if (request.method === "POST" && request.headers.get("Origin") !== url.origin) {
+    return messagePage(tab, 403, "Not saved", "Open the form here and try again.");
+  }
+  const notReady = setupProblem(env, tab, ["GITHUB_TOKEN", ...(form.adminOnly ? ["ADMIN_EMAILS"] : [])]);
+  if (notReady) return notReady;
+  if (form.adminOnly && !user.admin) {
+    return messagePage(tab, 403, "Only for the admin", "You can record cleanings. Ask the admin to change plans, people or saved cleanings.");
+  }
+  if (!(await env.LIMITER.limit({ key: user.email })).success) {
+    return messagePage(tab, 429, "Too many tries", "Wait a minute, then go back and try again.");
   }
   return form.show(request, env, url);
 }
 
 export default {
   async fetch(request, env) {
+    let user = null;
     try {
-      return await handle(request, env);
+      user = await signedIn(request, env);
+      return render(await handle(request, env, user), user);
     } catch (error) {
       console.error(error);
-      return messagePage(null, 502, "Something went wrong", "It may not have been saved. Check the cleaning page in a few minutes before trying again.");
+      return render(
+        messagePage(null, 502, "Something went wrong", "It may not have been saved. Check the cleaning page in a few minutes before trying again."),
+        user,
+      );
     }
   },
 };

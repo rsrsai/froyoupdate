@@ -1,13 +1,17 @@
 // Run with: node --test recorder/test/recorder.test.mjs
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import recorder from "../src/index.mjs";
 import { addDays, dateIn, isRealDate, weekOf } from "../src/record.mjs";
+import { startFakeAccess } from "./fake-access.mjs";
 import { startFakeGitHub } from "./fake-github.mjs";
 
-const CODE = "swirl-topping-cup";
-const PLAN_CODE = "monday-morning-list";
+const access = await startFakeAccess();
+after(() => access.close());
+const SITE = "https://recorder.example";
+const ADMIN = "admin@example.com";
+const USER = "user@example.com";
 const TODAY = dateIn("UTC", new Date());
 const NEXT = addDays(weekOf(TODAY), 7);
 const FILE = `data/cleanings/${weekOf(TODAY)}.json`;
@@ -30,34 +34,41 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
     BRANCH: "main",
     GITHUB_API: github.url,
     GITHUB_TOKEN: "test-token",
-    RECORD_CODE: CODE,
-    PLAN_CODE,
+    ADMIN_EMAILS: ADMIN,
+    ACCESS_TEAM: access.team,
+    ACCESS_AUD: access.aud,
     LIMITER: { limit: async () => ({ success: true }) },
     ...extraEnv,
   };
-  const send = async (init, path = "") => {
-    const response = await recorder.fetch(new Request(`https://recorder.example/${path}`, init), env);
+  /** Signed in as the admin, unless told otherwise. Null is a visitor that Cloudflare Access didn't sign in. */
+  const send = async ({ as = ADMIN, token, origin = SITE, ...init }, path = "") => {
+    const headers = init.method === "POST" && origin ? { Origin: origin } : {};
+    if (token || as !== null) headers["Cf-Access-Jwt-Assertion"] = token ?? (await access.token(as));
+    const response = await recorder.fetch(new Request(`${SITE}/${path}`, { headers, ...init }), env);
     return { status: response.status, html: await response.text() };
   };
   return {
     github: github.state,
-    open: (query) => send({}, query),
-    post: (fields = {}) =>
+    open: (query, who = {}) => send(who, query),
+    post: (fields = {}, who = {}) =>
       send({
+        ...who,
         method: "POST",
-        body: encode({ machine: "m1", person: "p1", cleaned_on: TODAY, code: CODE, ...fields }),
+        body: encode({ machine: "m1", person: "p1", cleaned_on: TODAY, ...fields }),
       }),
-    plan: (fields = {}) =>
+    plan: (fields = {}, who = {}) =>
       send(
         {
+          ...who,
           method: "POST",
-          body: encode({ week: NEXT, shown: "m1 m2", machine: "m1", "who:m1": "p1", code: PLAN_CODE, ...fields }),
+          body: encode({ week: NEXT, shown: "m1 m2", machine: "m1", "who:m1": "p1", ...fields }),
         },
         "plan",
       ),
-    edit: (original, fields = {}) =>
+    edit: (original, fields = {}, who = {}) =>
       send(
         {
+          ...who,
           method: "POST",
           body: encode({
             original: JSON.stringify(original),
@@ -65,14 +76,13 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
             person: original.people ?? original.person,
             cleaned_on: original.cleanedOn,
             action: "save",
-            code: PLAN_CODE,
             ...fields,
           }),
         },
         "edit",
       ),
-    people: (fields = {}) =>
-      send({ method: "POST", body: new URLSearchParams({ code: PLAN_CODE, ...fields }) }, "people"),
+    people: (fields = {}, who = {}) =>
+      send({ ...who, method: "POST", body: new URLSearchParams(fields) }, "people"),
     names: () => JSON.parse(github.state.files.get("data/people.json")),
     schedule: () => JSON.parse(github.state.files.get("data/schedule.json")),
     saved: () => JSON.parse(github.state.files.get(FILE)),
@@ -104,12 +114,107 @@ test("saves one commit, not credited to the owner of the token", async (t) => {
   assert.equal(github.commits[0].author.name, "Froyo recorder");
 });
 
-test("a wrong or missing code saves nothing", async (t) => {
-  const { post, github } = await setup(t);
-  for (const code of ["", "wrong", `${CODE}x`, CODE.toUpperCase()]) {
-    assert.equal((await post({ code })).status, 403);
+test("someone who isn't signed in sees and saves nothing", async (t) => {
+  const { open, post, plan, edit, people, github } = await setup(t, weekWith(OLD));
+  for (const as of [null, "", "  "]) {
+    const who = { as };
+    const answers = [
+      ...(await Promise.all(["", "plan", "edit", "people", "nothing"].map((path) => open(path, who)))),
+      await post({}, who), await plan({}, who), await edit(OLD, { action: "remove" }, who), await people({ added: "RB" }, who),
+    ];
+    for (const { status, html } of answers) {
+      assert.equal(status, 403);
+      assert.ok(!html.includes("<form") && !html.includes("Zoë") && !html.includes("Signed in as"));
+    }
   }
   assert.equal(github.commits.length, 0);
+});
+
+test("a user can record, but only the admin can plan, edit and change people", async (t) => {
+  const { open, post, plan, edit, people, github } = await setup(t, weekWith(OLD));
+  const who = { as: USER };
+  for (const path of ["plan", "edit", "people", `edit?week=${weekOf(TODAY)}&machine=m1`]) {
+    const { status, html } = await open(path, who);
+    assert.equal(status, 403, path);
+    assert.ok(!html.includes("<form"));
+  }
+  for (const answer of [await plan({}, who), await edit(OLD, { action: "remove" }, who), await people({ added: "RB" }, who)]) {
+    assert.equal(answer.status, 403);
+  }
+  assert.equal(github.commits.length, 0);
+  assert.equal((await post({ machine: "m2" }, who)).status, 200);
+  assert.equal(github.commits.length, 1);
+  const { html } = await open("", who);
+  assert.ok(html.includes(`Signed in as ${USER}`) && html.includes('href="/cdn-cgi/access/logout"'));
+  assert.doesNotMatch(html, /href="\/(plan|edit|people)"/);
+});
+
+test("the admin is matched by the whole address, in any case, and can be several people", async (t) => {
+  const { open } = await setup(t, {}, { ADMIN_EMAILS: `Second@Example.com, ${ADMIN}` });
+  for (const as of [ADMIN, ADMIN.toUpperCase(), "second@example.com"]) assert.equal((await open("plan", { as })).status, 200, as);
+  for (const as of [`x${ADMIN}`, `${ADMIN}.evil.example`, "example.com", ","]) assert.equal((await open("plan", { as })).status, 403, as);
+});
+
+test("only a token that Cloudflare Access signed for this service counts", async (t) => {
+  const { open, post, github } = await setup(t);
+  const past = Math.floor(Date.now() / 1000) - 3600;
+  const good = await access.token(ADMIN);
+  const [head, , tail] = good.split(".");
+  const payload = (part) => Buffer.from(JSON.stringify(part)).toString("base64url");
+  const bad = {
+    expired: await access.token(ADMIN, { exp: past }),
+    "never expires": await access.token(ADMIN, { exp: undefined }),
+    "not valid yet": await access.token(ADMIN, { nbf: past + 7200 }),
+    "another application": await access.token(ADMIN, { aud: ["other"] }),
+    "no application": await access.token(ADMIN, { aud: undefined }),
+    "another team": await access.token(ADMIN, { iss: "https://other.cloudflareaccess.com" }),
+    "no email": await access.token(undefined),
+    "unknown key": await access.token(ADMIN, {}, { kid: "nope" }),
+    unsigned: `${payload({ alg: "none" })}.${good.split(".")[1]}.`,
+    "changed after signing": `${head}.${payload({ iss: access.team, aud: [access.aud], email: ADMIN, exp: past + 7200 })}.${tail}`,
+    nonsense: "a.b",
+  };
+  for (const [name, token] of Object.entries(bad)) {
+    assert.equal((await open("plan", { token })).status, 403, name);
+    assert.equal((await post({}, { token })).status, 403, name);
+  }
+  assert.equal(github.commits.length, 0);
+  assert.equal((await open("plan", { token: good })).status, 200);
+});
+
+test("a new signing key is picked up", async (t) => {
+  const { open } = await setup(t);
+  assert.equal((await open("plan")).status, 200);
+  await access.addKey("second");
+  assert.equal((await open("plan", { token: await access.token(ADMIN, {}, {}, "second") })).status, 200);
+});
+
+test("without the sign-in settings nobody gets in", async (t) => {
+  for (const name of ["ACCESS_TEAM", "ACCESS_AUD"]) {
+    const { open, post, github } = await setup(t, {}, { [name]: "" });
+    const { status, html } = await open("plan");
+    assert.equal(status, 500);
+    assert.ok(html.includes(`${name} is missing`));
+    assert.equal((await post()).status, 500);
+    assert.equal(github.commits.length, 0);
+  }
+});
+
+test("a form sent from another site saves nothing", async (t) => {
+  const { post, plan, github } = await setup(t);
+  for (const origin of ["https://evil.example", "null", null, `${SITE}.evil.example`]) {
+    assert.equal((await post({}, { origin })).status, 403, String(origin));
+    assert.equal((await plan({}, { origin })).status, 403, String(origin));
+  }
+  assert.equal(github.commits.length, 0);
+});
+
+test("no email address reaches the public repository", async (t) => {
+  const { post, plan, github } = await setup(t);
+  await post({}, { as: USER });
+  await plan();
+  assert.equal(github.commits.length, 2);
+  assert.ok(!JSON.stringify([...github.files, ...github.commits]).includes("@example.com"));
 });
 
 test("refuses unknown ids and bad dates", async (t) => {
@@ -163,18 +268,12 @@ test("a visitor over the limit, or a missing setup, gets no form", async (t) => 
   t.mock.method(console, "error", () => {});
   const limited = await setup(t, {}, { LIMITER: { limit: async () => ({ success: false }) } });
   assert.equal((await limited.post()).status, 429);
-  const setups = [
-    [{ RECORD_CODE: "short" }, /RECORD_CODE needs at least 12/],
-    [{ RECORD_CODE: undefined }, /RECORD_CODE is missing/],
-    [{ GITHUB_TOKEN: "" }, /GITHUB_TOKEN is missing/],
-    [{ PLAN_CODE: CODE }, /must be different/],
-  ];
-  for (const [env, says] of setups) {
-    const { status, html } = await (await setup(t, {}, env)).post({ code: env.RECORD_CODE ?? "" });
-    assert.equal(status, 500);
-    assert.match(html, says);
-    assert.ok(!html.includes("short") && !html.includes(CODE), "never shows a value");
-  }
+  const noToken = await (await setup(t, {}, { GITHUB_TOKEN: "" })).post();
+  assert.equal(noToken.status, 500);
+  assert.match(noToken.html, /GITHUB_TOKEN is missing/);
+  const noAdmin = await setup(t, {}, { ADMIN_EMAILS: undefined });
+  assert.match((await noAdmin.plan()).html, /ADMIN_EMAILS is missing/);
+  assert.equal((await noAdmin.post()).status, 200, "recording works before an admin is set");
 });
 
 test("the plan form shows the saved plan and links to nearby weeks", async (t) => {
@@ -215,23 +314,6 @@ test("saving a plan replaces only that week and keeps the weeks in order", async
   assert.equal(github.commits.length, 2, "saving the same plan again makes no commit");
 });
 
-test("the cleaners' code can't change the plan, nor the planner's code record", async (t) => {
-  const { plan, post, github } = await setup(t);
-  assert.equal((await plan({ code: CODE })).status, 403);
-  assert.equal((await post({ code: PLAN_CODE })).status, 403);
-  assert.equal(github.commits.length, 0);
-  const same = await setup(t, {}, { PLAN_CODE: CODE });
-  t.mock.method(console, "error", () => {});
-  assert.equal((await same.plan({ code: CODE })).status, 500);
-});
-
-test("recording works before a planner code is set", async (t) => {
-  t.mock.method(console, "error", () => {});
-  const { plan, post } = await setup(t, {}, { PLAN_CODE: undefined });
-  assert.equal((await post()).status, 200);
-  assert.equal((await plan({ code: "" })).status, 500);
-});
-
 test("refuses bad plans", async (t) => {
   const { plan, github } = await setup(t);
   const bad = [
@@ -252,7 +334,7 @@ test("a plan keeps another week that was planned at the same moment", async (t) 
 
 test("every page leads back to the cleaning page", async (t) => {
   const { open, post, plan } = await setup(t);
-  const pages = [await open(""), await open("plan"), await post(), await plan(), await post({ code: "wrong" }), await open("nothing")];
+  const pages = [await open(""), await open("plan"), await post(), await plan(), await post({}, { as: null }), await open("nothing")];
   for (const { html } of pages) assert.match(html, /<a href="https:\/\/rsrsai\.github\.io\/froyoupdate\/">/);
 });
 
@@ -290,7 +372,7 @@ test("a plan keeps someone who is no longer offered", async (t) => {
   assert.match((await open(`plan?week=${NEXT}`)).html, /value="person-2" checked/);
 });
 
-test("refuses bad names, and the cleaners' code can't change people", async (t) => {
+test("refuses bad names", async (t) => {
   const { people, github, post } = await setup(t, PLACEHOLDERS);
   const bad = ["a@b.co", "555 123 4567", "A 555-1234", "<b>x</b>", "x".repeat(21), "...", "12"];
   for (const name of bad) {
@@ -298,7 +380,6 @@ test("refuses bad names, and the cleaners' code can't change people", async (t) 
     assert.equal((await post({ person: [], new_person: name })).status, 422, name);
   }
   assert.equal((await people({ "name:person-1": "RB", "name:person-2": "rb" })).status, 422);
-  assert.equal((await people({ added: "RB", code: CODE })).status, 403);
   assert.equal(github.commits.length, 0);
 });
 
@@ -386,12 +467,11 @@ test("a corrected date can move a record to another week", async (t) => {
   assert.deepEqual(moved, { week: weekOf(earlier), cleanings: [record("m1", "p1", earlier)] });
 });
 
-test("an edit is refused if it clashes, is out of date, or has the wrong code", async (t) => {
+test("an edit is refused if it clashes or is out of date", async (t) => {
   const { edit, github, names } = await setup(t, weekWith(OLD, { machine: "m2", person: "p2", cleanedOn: TODAY }));
   const people = names().people.length;
   assert.equal((await edit(OLD, { machine: "m2", new_person: "ZZ" })).status, 422);
   assert.match((await edit({ ...OLD, person: "p2" }, { action: "remove" })).html, /changed in the meantime/);
-  assert.equal((await edit(OLD, { action: "remove", code: CODE })).status, 403);
   assert.equal((await edit(OLD, { person: [] })).status, 422);
   assert.equal((await edit(OLD, { cleaned_on: addDays(TODAY, -91) })).status, 422);
   for (const original of ["", "null", "{}", '{"machine":"m1","people":"p1","cleanedOn":"../x"}']) {

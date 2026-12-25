@@ -5,11 +5,15 @@ people without a GitHub account save to this repository. The page links to its
 forms, and each save is a commit.
 
 ```text
-Mark as cleaned → /      cleaners' code → data/cleanings/<week>.json
-Edit            → /edit  planner's code → data/cleanings/<week>.json
-Plan this week  → /plan  planner's code → data/schedule.json
-Change people   → /people  planner's code → data/people.json
+Mark as cleaned → /        everyone on the allow list → data/cleanings/<week>.json
+Edit            → /edit    admin only                 → data/cleanings/<week>.json
+Plan this week  → /plan    admin only                 → data/schedule.json
+Change people   → /people  admin only                 → data/people.json
 ```
+
+People sign in with their email address and a code that is sent to it, through
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/).
+Only addresses on the allow list get a code. Nobody can sign up.
 
 ## Set it up
 
@@ -24,28 +28,24 @@ is done in the browser, once this folder and the data files are on `main`.
    open **Workers & Pages**, choose **Create application**, then **GitHub**, and pick
    this repository. Name it `froyo-recorder`, leave the root directory and the build
    command empty, and choose **Save and Deploy**.
-3. **Add three secrets.** In the new service, open **Settings**, find **Variables and
+3. **Add two secrets.** In the new service, open **Settings**, find **Variables and
    Secrets**, and add these with the type **Secret**. Then choose **Deploy**.
 
    | Name | Value |
    | --- | --- |
    | `GITHUB_TOKEN` | The token from step 1 |
-   | `RECORD_CODE` | A code to give to the cleaners |
-   | `PLAN_CODE` | A different code, for whoever plans the weeks |
+   | `ADMIN_EMAILS` | The admin's email address. Separate several with commas |
 
    The type matters: with **Text**, anyone who can open the Cloudflare account can read
-   the values. Each code needs at least 12 characters and should be hard to guess. Never put
-   the token or the codes in a file here.
-4. **Try it.** Open the service's address, such as
-   `https://froyo-recorder.<you>.workers.dev`. It should show the form. Before the
-   secrets are added, it says "Not set up yet".
+   the values. Never put the token or an email address in a file here, because this
+   repository is public.
+4. **Turn on sign-in.** See below. Until then, every page says "Sign-in needed".
 5. **Connect the page.** Set `RECORDER_URL`, in the script near the end of `index.html`, to that
    address, without a slash at the end. The page then shows its **Mark as cleaned**
    and planning links.
 
-To change a code, for example when someone leaves, edit its secret in the same
-place. When the token expires, saving stops until you make a new one and replace
-`GITHUB_TOKEN`.
+When the token expires, saving stops until you make a new one and replace
+`GITHUB_TOKEN` in the same place.
 
 Cloudflare rebuilds the service whenever `main` changes, which includes every saved
 record. To rebuild only when the service itself changes, set its
@@ -55,23 +55,56 @@ to `recorder/*, wrangler.toml`.
 If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the repository, then
 `npx wrangler@4 secret put <name>` for each secret.
 
+## Turn on sign-in
+
+1. **Start Zero Trust.** In the [Cloudflare dashboard](https://dash.cloudflare.com/),
+   open **Zero Trust**, choose a team name and the **Free** plan. Cloudflare asks for
+   payment details on this plan too, but
+   [doesn't charge for it](https://developers.cloudflare.com/cloudflare-one/setup).
+   It covers 50 people.
+2. **Turn on emailed codes.** In **Zero Trust**, open **Integrations**, then **Identity
+   providers**. If **One-time PIN** is not listed, choose **Add new identity provider**
+   and add it.
+3. **Protect the forms.** In **Zero Trust**, open **Access controls**, then
+   **Applications**, and add a **self-hosted** application. Its public hostname is the
+   service's whole address, such as `froyo-recorder.<you>.workers.dev`, with no path. Give
+   it a policy with the action **Allow** that includes only **Emails**, and list the admin
+   and everyone who cleans. Don't allow a whole domain such as `gmail.com`: that would
+   let in everyone who has an address there.
+4. **Connect the service.** Set `ACCESS_TEAM` and `ACCESS_AUD` in `wrangler.toml`. The
+   file says what they are. The service checks that each visitor was signed in by exactly
+   this application. If you delete the application and make it again, `ACCESS_AUD` changes.
+5. **Try it** in a private window. The admin sees all the tabs, and everyone else
+   only **Record**. An address that isn't on the list never gets a code, although
+   the sign-in page doesn't say so.
+
+To add or remove someone, change the addresses in that policy. To change the admin,
+edit `ADMIN_EMAILS`; the admin has to be on the allow list too.
+
+People sign in again when their session ends. To make that less often, open the
+application under **Zero Trust**, **Access**, **Applications**, and set a longer session
+duration, such as one month. Someone you remove can stay signed in until then, unless you
+also revoke their session there.
+
 ## What it accepts
 
-- Anyone with the cleaners' code can record for anyone on the list. The record shows who
-  they said cleaned, which is not proof.
+- Anyone who can sign in can record for anyone on the list. The record shows who
+  they said cleaned, which is not proof. It doesn't show who was signed in, because
+  records are public.
 - The machine and person must be in the data files. The date can be today or up
   to 90 days ago, and does not need to be in the plan.
 - Several people can share a machine, in the plan and in a record.
-- Each machine has one record per week, and recording never overwrites it. The planner
+- Each machine has one record per week, and recording never overwrites it. The admin
   can correct or remove a record of any age with the edit form. Git keeps the old version.
 - A plan can be saved for this week and the year ahead. Saving replaces that week's
   plan and leaves the other weeks alone. A machine can be planned before you know who
   will clean it.
 - Names are initials or a first name, up to 20 characters, without contact details.
-  The planner can change them, add people, and clear a name to stop offering it. A
+  The admin can change them, add people, and clear a name to stop offering it. A
   changed name also shows on saved plans and cleanings.
-- A cleaner can type initials that are not on the list. That person is then added to it.
-- Each visitor address gets about 20 requests a minute, to slow down guessing.
+- Anyone who records can type initials that are not on the list. That person is then added to it.
+- Each person gets about 20 requests a minute.
+- A form sent from another website is refused, so a link elsewhere can't save in your name.
 
 The token can change any file in the repository except workflows, so it stays in
 Cloudflare as a secret and is never sent to the browser.
@@ -85,7 +118,7 @@ Cloudflare as a secret and is never sent to the browser.
 <address>/edit?week=2026-12-28&machine=machine-1
 ```
 
-Every page has tabs for the four forms and the main page. `/edit` without parameters
+Every page has tabs for the forms that you can use and the main page. `/edit` without parameters
 lists the saved cleanings to choose from. The other parameters are optional and only
 prefill the form.
 Repeat `person` to tick several people.
