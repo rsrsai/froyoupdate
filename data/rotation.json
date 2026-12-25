@@ -1,7 +1,10 @@
 {
   "placeholder": true,
-  "timezone": "UTC",
+  "timezone": "America/New_York",
   "startWeek": "2026-12-07",
-  "machineOrder": ["machine-1", "machine-2", "machine-3"],
+  "machineOrder": [
+    "machine-1", "machine-2", "machine-3", "machine-4",
+    "machine-5", "machine-6", "machine-7"
+  ],
   "personOrder": ["person-1", "person-2", "person-3", "person-4"]
 }

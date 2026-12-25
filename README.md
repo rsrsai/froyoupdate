@@ -4,8 +4,8 @@ Froyo update
 A weekly record of which froyo machine was cleaned and by whom. The data lives
 in this repository as JSON files, so git keeps the history of every change.
 
-> **All data here is placeholder data.** The machines, people, rotation and
-> cleanings are made up. Files with `"placeholder": true` still need real values.
+> **Some data here is placeholder data.** The machines and timezone are real. The
+> people, order of turns and cleanings are made up. Files with `"placeholder": true` still need real values.
 
 > **This repository is public.** Never commit phone numbers, email addresses or
 > other contact details. Use a real name only if that person agrees to it being public.
@@ -22,13 +22,13 @@ in this repository as JSON files, so git keeps the history of every change.
 A **week** runs Monday to Sunday and is named by the date of its Monday, as
 `YYYY-MM-DD`. "Today" is worked out in the `timezone` set in `data/rotation.json`.
 
-Every file has a `placeholder` field: `true` means the contents are made up.
-Leave it out, or set it to `false`, once they are real.
+A file with `"placeholder": true` has made-up contents. Leave the field out, or
+set it to `false`, once they are real.
 
 ### Machines and people
 
 ```json
-{ "machines": [{ "id": "machine-1", "name": "Placeholder Machine 1" }] }
+{ "machines": [{ "id": "machine-1", "name": "Machine 1" }] }
 ```
 
 ```json
@@ -46,9 +46,12 @@ them in these lists, so that old records still show a name.
 
 ```json
 {
-  "timezone": "UTC",
+  "timezone": "America/New_York",
   "startWeek": "2026-12-07",
-  "machineOrder": ["machine-1", "machine-2", "machine-3"],
+  "machineOrder": [
+    "machine-1", "machine-2", "machine-3", "machine-4",
+    "machine-5", "machine-6", "machine-7"
+  ],
   "personOrder": ["person-1", "person-2", "person-3", "person-4"]
 }
 ```
@@ -69,7 +72,7 @@ Weeks before `startWeek` have no planned turn. With the data above:
 | 2026-12-07 | machine-1 | person-1 |
 | 2026-12-14 | machine-2 | person-2 |
 | 2026-12-21 | machine-3 | person-3 |
-| 2026-12-28 | machine-1 | person-4 |
+| 2026-12-28 | machine-4 | person-4 |
 
 If the two lists have the same length, each person always gets the same machine.
 
@@ -101,5 +104,5 @@ new order. Past records are separate files, so they do not change.
 
 - One machine is cleaned each week, by one person.
 - Machines and people each take turns in a fixed order.
-- Weeks start on Monday, and the timezone is UTC.
-- There are three machines and four people.
+- Weeks start on Monday.
+- There are four people.
