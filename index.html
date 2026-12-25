@@ -52,6 +52,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 #days .date { display: block; font-weight: 400; }
 #days .today { box-shadow: inset 0 4px var(--mango); background: light-dark(#fff6df, #3a1c29); }
 .cleaned { display: grid; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: light-dark(#fbe3eb, #5a1f38); }
+.detail { font-size: .875rem; }
 .done::before { content: "✓ "; font-weight: 700; }
 .button, button { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 22px; border: 0; border-radius: 24px; background: var(--mango); color: #2b1019; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
 .button:hover, button:hover { background: #ffd978; }
@@ -183,6 +184,13 @@ function peopleOf({ people, person }) {
   return people ?? (person ? [person] : []);
 }
 
+// When a cleaning was done, or "" if no times were recorded. Show turns "14:05" into text.
+function timesOf({ startedAt, endedAt }, show) {
+  if (startedAt && endedAt) return `${show(startedAt)} to ${show(endedAt)}`;
+  if (startedAt) return `From ${show(startedAt)}`;
+  return endedAt ? `Until ${show(endedAt)}` : "";
+}
+
 // Joins what was planned for a week with what was cleaned. Each machine appears
 // once per cleaning; a planned machine with no record has cleaning: null.
 function weekEntries(turns, cleanings) {
@@ -276,6 +284,10 @@ const peopleList = new Intl.ListFormat("en", { type: "conjunction" });
 const names = (people) => peopleList.format(people.map((id) => state.people.get(id) ?? id));
 const planNames = (people) => names(people) || "Nobody assigned yet";
 const turnsFor = (week) => state.schedule.weeks[week] ?? [];
+const formatTime = (time) => new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+// The times of a cleaning and who last saved it, as far as they were recorded.
+const details = (cleaning) => [timesOf(cleaning, formatTime), cleaning.updatedBy && `Updated by ${names([cleaning.updatedBy])}`]
+  .filter(Boolean).map((text) => el("span", { className: "detail", textContent: text }));
 const longDate = { weekday: "short", day: "numeric", month: "short" };
 
 function link(href, text, className) {
@@ -342,8 +354,8 @@ function renderCalendar() {
       day.className = "today";
       day.setAttribute("aria-current", "date");
     }
-    day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, people }) =>
-      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${names(people)}` }), ...editLinks(week, machine))));
+    day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, people, cleaning }) =>
+      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${names(people)}` }), ...details(cleaning), ...editLinks(week, machine))));
     return day;
   }));
 }
@@ -396,7 +408,7 @@ function historyRows(week) {
   const canRecord = addDays(week, 6) >= addDays(state.today, -RECORD_WITHIN_DAYS);
   return weekEntries(turnsFor(week), record?.cleanings ?? []).map((entry) => {
     const { machine, people, cleaning } = entry;
-    if (cleaning) return row(weekRange(week), machineName(machine), names(people), el("span", { className: "recorded" }, formatDate(cleaning.cleanedOn, longDate), ...editLinks(week, machine)));
+    if (cleaning) return row(weekRange(week), machineName(machine), names(people), el("span", { className: "recorded" }, formatDate(cleaning.cleanedOn, longDate), ...details(cleaning), ...editLinks(week, machine)));
     const missed = row(
       weekRange(week),
       machineName(machine),

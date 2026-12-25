@@ -3,6 +3,7 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 const OLDEST_CLEANING_DAYS = 90;
 const FURTHEST_PLAN_DAYS = 371; // 53 weeks
+const LONGEST_CLEANING_HOURS = 6;
 
 /** A problem to show to the person filling in the form. */
 export class Rejection extends Error {}
@@ -36,6 +37,11 @@ export function isRealDate(text) {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
+/** Whether a text is a time of day, as HH:MM on a 24-hour clock. */
+export function isRealTime(text) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+}
+
 export function addDays(date, days) {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
@@ -55,8 +61,10 @@ export function peopleOf(entry) {
   return entry.people ?? (entry.person ? [entry.person] : []);
 }
 
+/** Whether two entries say the same. Who saved them doesn't count. */
 function sameEntry(a, b) {
-  const key = (e) => JSON.stringify([e.machine, e.cleanedOn, [...peopleOf(e)].sort()]);
+  const key = (e) =>
+    JSON.stringify([e.machine, e.cleanedOn, e.startedAt ?? "", e.endedAt ?? "", [...peopleOf(e)].sort()]);
   return key(a) === key(b);
 }
 
@@ -64,6 +72,20 @@ function sameEntry(a, b) {
 function inline(entry) {
   const text = (value) => (Array.isArray(value) ? `[${value.map(text).join(", ")}]` : JSON.stringify(value));
   return `{ ${Object.entries(entry).map(([key, value]) => `${JSON.stringify(key)}: ${text(value)}`).join(", ")} }`;
+}
+
+/** Checks the optional times. An end before the start is after midnight, unless that takes too long to be true. */
+function checkTimes({ startedAt, endedAt }) {
+  if ([startedAt, endedAt].some((time) => time && !isRealTime(time))) {
+    throw new Rejection("Enter the times as hours and minutes, or leave them empty.");
+  }
+  if (startedAt && endedAt) {
+    const [start, end] = [startedAt, endedAt].map((time) => time.slice(0, 2) * 60 + Number(time.slice(3)));
+    if ((end - start + 24 * 60) % (24 * 60) > LONGEST_CLEANING_HOURS * 60) {
+      throw new Rejection(`The end time is before the start time, or more than ${LONGEST_CLEANING_HOURS} hours after it. Check AM and PM.`);
+    }
+  }
+  return { ...(startedAt && { startedAt }), ...(endedAt && { endedAt }) };
 }
 
 /**
@@ -83,7 +105,7 @@ export function validateCleaning(form, { machines, people, today }, { unchangedD
   if (form.cleanedOn < oldestCleaning(today) && form.cleanedOn !== unchangedDate) {
     throw new Rejection(`The date is more than ${OLDEST_CLEANING_DAYS} days ago. Check the year.`);
   }
-  return { machine: machine.id, people: [...new Set(form.people)], cleanedOn: form.cleanedOn };
+  return { machine: machine.id, people: [...new Set(form.people)], cleanedOn: form.cleanedOn, ...checkTimes(form) };
 }
 
 /** The cleanings in a week's file, which may be missing or hold only a placeholder. */

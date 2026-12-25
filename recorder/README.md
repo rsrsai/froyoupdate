@@ -103,8 +103,10 @@ stay signed in until then, unless you also revoke their session there.
 ## What it accepts
 
 - Anyone who can sign in can record for anyone on the list. The record shows who
-  they said cleaned, which is not proof. It doesn't show who was signed in, because
-  records are public.
+  they said cleaned, which is not proof. It also shows who last saved it, by the short name
+  that their email is linked to on `/people`. Records are public, so the email itself is never in them.
+- The start and end time are optional. Tapping an empty one fills in the current time. An end
+  time can be past midnight, up to 6 hours after the start.
 - The machine and person must be in the data files. The date can be today or up
   to 90 days ago, and does not need to be in the plan.
 - Several people can share a machine, in the plan and in a record.

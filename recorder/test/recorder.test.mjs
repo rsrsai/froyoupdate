@@ -101,7 +101,7 @@ test("the link prefills the form and its values are escaped", async (t) => {
   assert.ok(html.includes(`value="${TODAY}"`));
   assert.ok(!html.includes("<b>Bo"));
   const hostile = await open(`?machine=${encodeURIComponent('"><script>x')}&cleaned_on=${encodeURIComponent('"><script>x')}`);
-  assert.ok(!hostile.html.includes("<script"));
+  assert.ok(!hostile.html.includes("<script>"));
 });
 
 test("saves one commit, not credited to the owner of the token", async (t) => {
@@ -146,7 +146,7 @@ test("a user can record, but only the admin can plan, edit and change people", a
   assert.equal((await post({ machine: "m2" }, who)).status, 200);
   assert.equal(github.commits.length, 1);
   const { html } = await open("", who);
-  assert.ok(html.includes(`Signed in as ${USER}`) && html.includes('href="/cdn-cgi/access/logout"'));
+  assert.ok(html.includes("Signed in.") && !html.includes("@") && html.includes('href="/cdn-cgi/access/logout"'));
   assert.doesNotMatch(html, /href="\/(plan|edit|people)"/);
 });
 
@@ -419,6 +419,24 @@ test("a record in the old format can be opened and corrected, and others stay as
   assert.deepEqual(saved().cleanings, [record("m1", ["p1", "p2"]), other]);
 });
 
+test("a cleaning can have a start and end time, which can be corrected", async (t) => {
+  const { post, edit, open, saved, github } = await setup(t);
+  assert.match((await post({ started_at: "09:05", ended_at: "13:30:00" })).html, /, 9:05\sAM to 1:30\sPM\./);
+  const times = { ...record("m1", "p1"), startedAt: "09:05", endedAt: "13:30" };
+  assert.deepEqual(saved().cleanings, [times]);
+  assert.match((await open(`edit?week=${weekOf(TODAY)}&machine=m1`)).html, /name="started_at"[^>]*value="09:05"/);
+  assert.equal((await edit(record("m1", "p1"), { started_at: "10:00" })).status, 422, "opened before the times were there");
+  assert.equal((await edit(times, { started_at: "", ended_at: "13:45" })).status, 200);
+  assert.deepEqual(saved().cleanings, [{ ...record("m1", "p1"), endedAt: "13:45" }]);
+  assert.equal((await post({ machine: "m2", started_at: "23:40", ended_at: "00:20" })).status, 200, "past midnight");
+
+  const commits = github.commits.length;
+  for (const [started_at, ended_at] of [["14:00", "13:50"], ["14:00", "02:30"], ["25:00", ""], ["", "9:5"], ["x", ""]]) {
+    assert.equal((await edit({ ...record("m1", "p1"), endedAt: "13:45" }, { started_at, ended_at })).status, 422, `${started_at} ${ended_at}`);
+  }
+  assert.equal(github.commits.length, commits);
+});
+
 test("every form has the same tabs, with its own marked", async (t) => {
   const { open, post, edit } = await setup(t);
   const current = (html) => [...html.matchAll(/<a href="([^"]*)" aria-current="page">/g)].map((m) => m[1]);
@@ -534,6 +552,30 @@ test("the admin gives someone an email, and it can sign in from then on", async 
   await submit();
   await submit({ "name:p1": "ZO" });
   assert.equal(cloudflare.state.saves.length, 1, "nothing about sign-in changed");
+});
+
+test("a cleaning keeps who saved it, by short name and never by email", async (t) => {
+  const { submit, post, edit, open, saved, github } = await setupAccess(t);
+  assert.match((await post({ machine: "m2" }, { as: USER })).html, /can't show who saved it yet\. Ask the admin/);
+  assert.equal("updatedBy" in saved().cleanings[0], false);
+  await submit({ "email:p1": ADMIN, "email:p2": USER });
+
+  const answer = (await post({}, { as: USER })).html;
+  assert.match(answer, /Updated by &#60;b&#62;Bo&#60;\/b&#62;\./);
+  assert.match(answer, /Signed in as &#60;b&#62;Bo/);
+  assert.ok(!answer.includes("@example.com"));
+  assert.deepEqual(saved().cleanings[1], { ...record("m1", "p1"), updatedBy: "p2" });
+
+  const commits = github.commits.length;
+  assert.equal((await edit(saved().cleanings[1])).status, 200);
+  assert.equal(github.commits.length, commits, "saving without a change doesn't change who saved it");
+  assert.match((await edit(saved().cleanings[1], { person: ["p1", "p2"] })).html, /Updated by Zoë/);
+  assert.equal(saved().cleanings[1].updatedBy, "p1");
+  for (const path of ["", "edit", "plan", `edit?week=${weekOf(TODAY)}&machine=m1`]) {
+    const { html } = await open(path);
+    assert.ok(html.includes("Signed in as Zoë") && !html.includes("@example.com"), path);
+  }
+  assert.ok(!JSON.stringify([...github.files, ...github.commits]).includes("@example.com"));
 });
 
 test("works with a policy that belongs to the application", async (t) => {

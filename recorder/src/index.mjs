@@ -7,7 +7,7 @@
 // its allow list. This service checks who they are before it shows or saves anything.
 
 import { readSignIn } from "./access.mjs";
-import { canManageAccess, checkEmail, readAccess, saveAccess, wasRemoved } from "./allow-list.mjs";
+import { canManageAccess, checkEmail, personWith, readAccess, saveAccess, wasRemoved } from "./allow-list.mjs";
 import { listFiles, readFile, writeFile } from "./github.mjs";
 import {
   editListPage,
@@ -18,6 +18,7 @@ import {
   peopleSavedPage,
   planPage,
   planSavedPage,
+  removedPage,
   render,
   savedPage,
 } from "./page.mjs";
@@ -30,6 +31,7 @@ import {
   dateIn,
   findCleaning,
   isRealDate,
+  isRealTime,
   peopleOf,
   Rejection,
   replaceWeek,
@@ -53,6 +55,7 @@ async function loadLists(env) {
     machines: machines.machines,
     people: people.people,
     weeks: schedule.weeks ?? {},
+    timezone: schedule.timezone,
     today: dateIn(schedule.timezone, new Date()),
   };
 }
@@ -104,9 +107,14 @@ function readCleaning(data) {
     machine: field("machine"),
     people: data.getAll("person").map(String),
     cleanedOn: field("cleaned_on"),
+    startedAt: field("started_at").slice(0, 5), // Some browsers add seconds.
+    endedAt: field("ended_at").slice(0, 5),
     newPerson: field("new_person"),
   };
 }
+
+/** Who saved it goes into the public record as a person's id, never as an email address. */
+const signed = (entry, { person }) => ({ ...entry, ...(person && { updatedBy: person.id }) });
 
 /**
  * Adds the person whose initials were typed to a cleaning. They get a place on the list of
@@ -120,8 +128,7 @@ async function withNewPerson(env, lists, entry, newPerson, check) {
   return { entry: include(findByName(people, newPerson)), people };
 }
 
-async function cleaningForm(request, env, url) {
-  const lists = await loadLists(env);
+async function cleaningForm(request, env, url, lists, user) {
   if (request.method === "GET") {
     const cleanedOn = url.searchParams.get("cleaned_on") ?? "";
     return formPage(lists, {
@@ -136,23 +143,24 @@ async function cleaningForm(request, env, url) {
   return submit({
     again: (problem) => formPage(lists, form, problem),
     attempt: async () => {
-      const checked = validateCleaning(form, lists);
+      const checked = signed(validateCleaning(form, lists), user);
       const path = weekFile(weekOf(checked.cleanedOn));
       const { entry, people } = await withNewPerson(env, lists, checked, form.newPerson, async (trial) =>
         addToWeek((await readFile(env, path))?.json, trial),
       );
       const message = `Record cleaning of ${entry.machine} by ${entry.people.join(", ")} on ${entry.cleanedOn}`;
       await save(env, path, message, (file) => addToWeek(file, entry));
-      return savedPage({ ...lists, people }, entry, { tab: "/" });
+      return savedPage({ ...lists, people }, entry, { tab: "/", user });
     },
   });
 }
 
 function readOriginal(text) {
   try {
-    const { machine, person, people, cleanedOn } = JSON.parse(text);
-    const original = { machine, people: peopleOf({ person, people }), cleanedOn };
-    if (typeof machine === "string" && Array.isArray(original.people) && isRealDate(cleanedOn)) return original;
+    const { machine, person, people, cleanedOn, startedAt, endedAt, updatedBy } = JSON.parse(text);
+    const original = { machine, people: peopleOf({ person, people }), cleanedOn, startedAt, endedAt, updatedBy };
+    const timesFit = [startedAt, endedAt].every((time) => time === undefined || isRealTime(time));
+    if (typeof machine === "string" && Array.isArray(original.people) && isRealDate(cleanedOn) && timesFit) return original;
   } catch {
     // Falls through: only a form that was tampered with gets here.
   }
@@ -178,8 +186,7 @@ async function editList(env, lists, before) {
   );
 }
 
-async function editForm(request, env, url) {
-  const lists = await loadLists(env);
+async function editForm(request, env, url, lists, user) {
   if (request.method === "GET") {
     if (!url.searchParams.has("week") && !url.searchParams.has("machine")) {
       return editList(env, lists, url.searchParams.get("before"));
@@ -206,9 +213,9 @@ async function editForm(request, env, url) {
     attempt: async () => {
       if (field("action") === "remove") {
         await save(env, weekFile(week), `Remove ${about}`, (file) => changeInWeek(file, week, original, null));
-        return savedPage(lists, original, { tab: "/edit", title: "Removed" });
+        return removedPage(lists, original);
       }
-      const checked = validateCleaning(form, lists, { unchangedDate: original.cleanedOn });
+      const checked = signed(validateCleaning(form, lists, { unchangedDate: original.cleanedOn }), user);
       const newWeek = weekOf(checked.cleanedOn);
       const check = async (trial) => {
         const file = (await readFile(env, weekFile(week)))?.json;
@@ -225,13 +232,12 @@ async function editForm(request, env, url) {
         await save(env, weekFile(newWeek), `Move ${about} to ${entry.cleanedOn}`, (file) => addToWeek(file, entry));
         await save(env, weekFile(week), `Remove moved ${about}`, (file) => changeInWeek(file, week, original, null));
       }
-      return savedPage({ ...lists, people }, entry, { tab: "/edit" });
+      return savedPage({ ...lists, people }, entry, { tab: "/edit", user });
     },
   });
 }
 
-async function planForm(request, env, url) {
-  const lists = await loadLists(env);
+async function planForm(request, env, url, lists) {
   if (request.method === "GET") {
     const asked = url.searchParams.get("week") ?? "";
     const week = isRealDate(asked) ? weekOf(asked) : weekOf(lists.today);
@@ -300,8 +306,7 @@ function changedEmails(people, current, form) {
   return emails;
 }
 
-async function peopleForm(request, env) {
-  const lists = await loadLists(env);
+async function peopleForm(request, env, url, lists) {
   const admins = adminsIn(env);
   if (request.method === "GET") {
     if (!canManageAccess(env)) return peoplePage(lists, null, null);
@@ -353,7 +358,7 @@ function setupProblem(env, tab, names) {
   return messagePage(tab, 500, "Not set up yet", `In the settings: ${missing.map((name) => `${name} is missing`).join("; ")}.`);
 }
 
-/** The person who is signed in, as { email, admin }, or null. */
+/** Who is signed in, as { email, admin }, or null. */
 async function signedIn(request, env) {
   if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
   const signIn = await readSignIn(request, env);
@@ -386,7 +391,9 @@ async function handle(request, env, user) {
   if (!(await env.LIMITER.limit({ key: user.email })).success) {
     return messagePage(tab, 429, "Too many tries", "Wait a minute, then go back and try again.");
   }
-  return form.show(request, env, url);
+  const [lists, id] = await Promise.all([loadLists(env), personWith(env, user.email)]);
+  user.person = lists.people.find((p) => p.id === id);
+  return form.show(request, env, url, lists, user);
 }
 
 export default {

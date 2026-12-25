@@ -7,7 +7,7 @@ import vm from "node:vm";
 // The rules are a script inside the page, so take them out and run them here.
 const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const [, rules] = page.match(/<script id="rules">([\s\S]*?)<\/script>/);
-const { addDays, editLink, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, editLink, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries })`);
+const { addDays, editLink, mondayOf, peopleLink, planLink, recordLink, timesOf, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, editLink, mondayOf, peopleLink, planLink, recordLink, timesOf, todayIn, weekEntries })`);
 
 test("a week runs Monday to Sunday, across a new year", () => {
   assert.equal(mondayOf("2026-12-21"), "2026-12-21");
@@ -33,6 +33,14 @@ test("planned machines are joined with their records", () => {
     { machine: "m5", people: ["p1"], cleaning: extra },
   ]);
   assert.deepEqual(weekEntries([], []), []);
+});
+
+test("times show as far as they were recorded", () => {
+  const show = (time) => `<${time}>`;
+  assert.equal(timesOf({ startedAt: "14:05", endedAt: "14:30" }, show), "<14:05> to <14:30>");
+  assert.equal(timesOf({ startedAt: "14:05" }, show), "From <14:05>");
+  assert.equal(timesOf({ endedAt: "14:30" }, show), "Until <14:30>");
+  assert.equal(timesOf({}, show), "");
 });
 
 test("the record link carries what is known", () => {
