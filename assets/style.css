@@ -30,7 +30,6 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .calendar { border-radius: 16px; overflow: hidden; background: var(--bg); color: var(--ink); }
 .calendar h2 { font-size: 1rem; }
 .any-day { padding: 16px; }
-#calendar-plan { display: flex; flex-wrap: wrap; column-gap: 24px; }
 #waiting { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; margin-top: 12px; }
 #waiting:empty { display: none; }
 #waiting li { display: grid; justify-items: start; align-content: start; padding: 12px 14px; border-radius: 10px; background: var(--mango); color: #2b1019; }
@@ -74,8 +73,8 @@ td .plain { margin-block: -10px; }
 }
 
 @media (max-width: 600px) {
-  .weeks button { padding-inline: 14px; }
-  .top { gap: 8px; }
+  .top { position: relative; }
+  .this svg { position: absolute; inset: 0 0 auto auto; width: 80px; }
   .next { grid-template-columns: 1fr; gap: 12px; }
   thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   tr { display: grid; padding-block: 12px; border-bottom: 1px solid var(--line); }

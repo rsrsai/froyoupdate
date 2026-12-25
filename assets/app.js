@@ -1,4 +1,4 @@
-import { addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } from "./rota.js";
+import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from "./rota.js";
 
 // The address of the recording service without a path, such as "https://example.com".
 // While it is empty, the links to record a cleaning or plan a week are hidden.
@@ -101,8 +101,7 @@ function renderCalendar() {
   $("waiting-title").textContent = heading;
   $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry) =>
     el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: personName(entry.person) }), ...markButton(entry, week))));
-  $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")),
-    ...(RECORDER_URL ? [link(peopleLink(RECORDER_URL), "Change people", "plain")] : []));
+  $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")));
 
   $("days").replaceChildren(...Array.from({ length: 7 }, (_, i) => {
     const date = addDays(week, i);

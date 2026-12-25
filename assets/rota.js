@@ -46,8 +46,6 @@ export function recordLink(recorderUrl, { machine, person, cleanedOn }) {
   return url.href;
 }
 
-export const peopleLink = (recorderUrl) => new URL("/people", recorderUrl).href;
-
 export function planLink(recorderUrl, week) {
   const url = new URL("/plan", recorderUrl);
   url.searchParams.set("week", week);
