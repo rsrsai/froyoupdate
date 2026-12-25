@@ -6,7 +6,8 @@
 // Cloudflare Access signs people in with an emailed code, and only lets in the emails on
 // its allow list. This service checks who they are before it shows or saves anything.
 
-import { signedInEmail } from "./access.mjs";
+import { readSignIn } from "./access.mjs";
+import { canManageAccess, checkEmail, readAccess, saveAccess, wasRemoved } from "./allow-list.mjs";
 import { listFiles, readFile, writeFile } from "./github.mjs";
 import {
   editListPage,
@@ -260,19 +261,81 @@ async function planForm(request, env, url) {
   });
 }
 
+const adminsIn = (env) => (env.ADMIN_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean);
+
+function readPeople(data, lists) {
+  const field = fieldReader(data);
+  const typed = (prefix) =>
+    Object.fromEntries(lists.people.filter(({ id }) => data.has(prefix + id)).map(({ id }) => [id, field(prefix + id)]));
+  const [names, emails] = ["added", "added_email"].map((name) => data.getAll(name).map((value) => String(value).trim()));
+  return {
+    names: typed("name:"),
+    emails: typed("email:"),
+    // What the form showed. Only fields that were changed count, so an old form undoes nothing.
+    shownEmails: typed("shown_email:"),
+    added: names.slice(0, 10).map((name, i) => ({ name, email: emails[i] ?? "" })),
+    remove: data.getAll("remove").map(String),
+  };
+}
+
+/** Each person's email after the changes in the form. */
+function changedEmails(people, current, form) {
+  const emails = { ...current };
+  for (const [id, email] of Object.entries(form.emails)) {
+    if (email === form.shownEmails[id]) continue;
+    if (email) emails[id] = checkEmail(email);
+    else delete emails[id];
+  }
+  for (const { name, email } of form.added) {
+    if (!email) continue;
+    if (!name) throw new Rejection(`Type a short name for ${email}.`);
+    const { id } = findByName(people, name);
+    if (emails[id] && emails[id] !== checkEmail(email)) throw new Rejection(`${name} already has an email. Change it there.`);
+    emails[id] = checkEmail(email);
+  }
+  for (const { id, hidden } of people) if (hidden) delete emails[id];
+  const all = Object.values(emails);
+  const twice = all.find((email, i) => all.indexOf(email) !== i);
+  if (twice) throw new Rejection(`Two people have the email ${twice}.`);
+  return emails;
+}
+
 async function peopleForm(request, env) {
   const lists = await loadLists(env);
-  if (request.method === "GET") return peoplePage(lists, {}, []);
+  const admins = adminsIn(env);
+  if (request.method === "GET") {
+    if (!canManageAccess(env)) return peoplePage(lists, null, null);
+    try {
+      return peoplePage(lists, { ...(await readAccess(env)), admins }, null);
+    } catch (error) {
+      console.error(error);
+      return peoplePage(lists, null, null, { problem: "The emails can't be loaded right now. You can still change names." });
+    }
+  }
 
   const data = await request.formData();
-  const field = fieldReader(data);
-  const names = Object.fromEntries(
-    lists.people.filter(({ id }) => data.has(`name:${id}`)).map(({ id }) => [id, field(`name:${id}`)]),
-  );
-  const added = data.getAll("added").map((value) => String(value).trim()).filter(Boolean).slice(0, 10);
+  const form = readPeople(data, lists);
+  const changes = { renames: form.names, added: form.added.map(({ name }) => name).filter(Boolean) };
+  // Read before anything is saved, so that nothing is half saved if Cloudflare refuses.
+  const access = data.has("with_emails") ? { ...(await readAccess(env)), admins } : null;
   return submit({
-    again: (problem) => peoplePage(lists, names, added, problem),
-    attempt: async () => peopleSavedPage(await savePeople(env, { renames: names, added })),
+    again: (problem) => peoplePage(lists, access, form, problem),
+    attempt: async () => {
+      if (!access) return peopleSavedPage(await savePeople(env, changes), {});
+      // Checked first, so that names aren't saved when an email is refused.
+      changedEmails(changePeople({ people: lists.people }, changes).people, access.emails, form);
+      const people = await savePeople(env, changes);
+      const emails = changedEmails(people, access.emails, form);
+      const [before, after] = [access.emails, emails].map((byId) => Object.values(byId));
+      const add = after.filter((email) => !before.includes(email));
+      const remove = [...before, ...access.others.filter((email) => form.remove.includes(email))].filter(
+        (email) => !after.includes(email) && !admins.includes(email),
+      );
+      if (add.length || remove.length || JSON.stringify(emails) !== JSON.stringify(access.emails)) {
+        await saveAccess(env, { emails, add, remove });
+      }
+      return peopleSavedPage(people, emails);
+    },
   });
 }
 
@@ -293,10 +356,9 @@ function setupProblem(env, tab, names) {
 /** The person who is signed in, as { email, admin }, or null. */
 async function signedIn(request, env) {
   if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
-  const email = await signedInEmail(request, env);
-  if (!email) return null;
-  const admins = (env.ADMIN_EMAILS ?? "").toLowerCase().split(/[\s,;]+/);
-  return { email, admin: admins.includes(email) };
+  const signIn = await readSignIn(request, env);
+  if (!signIn || (await wasRemoved(env, signIn))) return null;
+  return { email: signIn.email, admin: adminsIn(env).includes(signIn.email) };
 }
 
 async function handle(request, env, user) {
