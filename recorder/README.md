@@ -113,7 +113,8 @@ stay signed in until then, unless you also revoke their session there.
 - Each machine has one record per week, and recording never overwrites it. The admin
   can correct or remove a record of any age with the edit form. Git keeps the old version.
 - A plan can be saved for this week and the year ahead. Saving replaces that week's
-  plan and leaves the other weeks alone. A machine can be planned before you know who
+  plan and leaves the other weeks alone. Machines already cleaned that week are not offered,
+  and keep what was planned for them. A machine can be planned before you know who
   will clean it.
 - Names are initials or a first name, up to 20 characters, without contact details.
   The admin can change them, add people, and clear a name to stop offering it. A

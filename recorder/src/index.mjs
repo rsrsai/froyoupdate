@@ -38,6 +38,7 @@ import {
   validateCleaning,
   validatePlan,
   weekOf,
+  withUnshown,
 } from "./record.mjs";
 
 const ATTEMPTS = 4;
@@ -237,6 +238,12 @@ async function editForm(request, env, url, lists, user) {
   });
 }
 
+/** The ids of the machines that are already cleaned in a week. */
+async function cleanedIn(env, week, today) {
+  if (week > today) return [];
+  return cleaningsIn((await readFile(env, weekFile(week)))?.json).map((c) => c.machine);
+}
+
 async function planForm(request, env, url, lists) {
   if (request.method === "GET") {
     const asked = url.searchParams.get("week") ?? "";
@@ -244,25 +251,28 @@ async function planForm(request, env, url, lists) {
     if (!canPlan(week, lists.today)) {
       return messagePage("/plan", 400, "Can't plan that week", "Only this week and the year ahead can be planned.");
     }
-    return planPage(lists, week, lists.weeks[week] ?? []);
+    return planPage(lists, week, lists.weeks[week] ?? [], await cleanedIn(env, week, lists.today));
   }
 
   const data = await request.formData();
   const field = fieldReader(data);
   const week = isRealDate(field("week")) ? field("week") : weekOf(lists.today);
   // People ticked under a machine that is not ticked are hidden on the form, so they don't count.
+  const shown = field("shown").split(" ").filter(Boolean);
   const planned = data.getAll("machine").map(String);
   const turns = [...new Set(planned)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
+  const cleaned = await cleanedIn(env, week, lists.today);
   return submit({
-    again: (problem) => planPage(lists, week, turns, problem),
+    again: (problem) => planPage(lists, week, turns, cleaned, problem),
     attempt: async () => {
-      // Without this, a form opened before the machines changed would silently unplan the missing ones.
-      if (field("shown") !== lists.machines.map((m) => m.id).join(" ")) {
+      if (!shown.length || planned.some((id) => !shown.includes(id))) {
         throw new Rejection("This form is out of date. Open the plan again from the cleaning page.");
       }
       const checked = validatePlan(field("week"), turns, lists);
-      await save(env, "data/schedule.json", `Plan the week of ${week}`, (file) => replaceWeek(file, week, checked));
-      return planSavedPage(lists, week, checked);
+      await save(env, "data/schedule.json", `Plan the week of ${week}`, (file) =>
+        replaceWeek(file, week, withUnshown(file.weeks?.[week] ?? [], checked, shown, lists.machines)),
+      );
+      return planSavedPage(lists, week, checked, cleaned);
     },
   });
 }

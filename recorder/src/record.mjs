@@ -178,6 +178,15 @@ export function validatePlan(week, turns, { machines, people, today }) {
   });
 }
 
+/**
+ * A week's plan after a save. Machines that the form didn't show, such as those already cleaned,
+ * keep what was planned for them. In the order of the machines.
+ */
+export function withUnshown(current, turns, shown, machines) {
+  const place = (turn) => machines.findIndex((m) => m.id === turn.machine);
+  return [...current.filter((turn) => !shown.includes(turn.machine)), ...turns].sort((a, b) => place(a) - place(b));
+}
+
 /** The new contents of data/schedule.json with one week replaced, or null if nothing changes. */
 export function replaceWeek(schedule, week, turns) {
   const current = schedule.weeks?.[week];
