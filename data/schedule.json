@@ -4,8 +4,10 @@
     "2026-12-21": [
       { "machine": "machine-1", "people": ["person-1", "person-2"] },
       { "machine": "machine-2", "people": ["person-1", "person-2"] },
+      { "machine": "machine-3", "people": ["person-3"] },
       { "machine": "machine-5", "people": ["person-3"] },
-      { "machine": "machine-6", "people": ["person-1", "person-2"] }
+      { "machine": "machine-6", "people": ["person-1", "person-2"] },
+      { "machine": "machine-7", "people": ["person-3"] }
     ],
     "2026-12-28": [
       { "machine": "machine-1", "people": ["person-1", "person-2"] },
