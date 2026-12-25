@@ -23,23 +23,24 @@ test("today depends on the timezone", () => {
 });
 
 test("planned machines are joined with their records", () => {
-  const turns = [{ machine: "m1", person: "p1" }, { machine: "m2" }];
-  const swapped = { machine: "m1", person: "p3", cleanedOn: "2026-12-29" };
+  const turns = [{ machine: "m1", person: "p1" }, { machine: "m2" }, { machine: "m3", people: ["p1", "p2"] }];
+  const swapped = { machine: "m1", people: ["p3", "p4"], cleanedOn: "2026-12-29" };
   const extra = { machine: "m5", person: "p1", cleanedOn: "2026-12-30" };
   assert.deepEqual(weekEntries(turns, [extra, swapped]), [
-    { machine: "m1", person: "p3", cleaning: swapped },
-    { machine: "m2", person: undefined, cleaning: null },
-    { machine: "m5", person: "p1", cleaning: extra },
+    { machine: "m1", people: ["p3", "p4"], cleaning: swapped },
+    { machine: "m2", people: [], cleaning: null },
+    { machine: "m3", people: ["p1", "p2"], cleaning: null },
+    { machine: "m5", people: ["p1"], cleaning: extra },
   ]);
   assert.deepEqual(weekEntries([], []), []);
 });
 
 test("the record link carries what is known", () => {
   assert.equal(
-    recordLink("https://example.com", { machine: "m3", person: "p&3", cleanedOn: "2026-12-22" }),
-    "https://example.com/?machine=m3&person=p%263&cleaned_on=2026-12-22",
+    recordLink("https://example.com", { machine: "m3", people: ["p&3", "p4"], cleanedOn: "2026-12-22" }),
+    "https://example.com/?machine=m3&person=p%263&person=p4&cleaned_on=2026-12-22",
   );
-  assert.equal(recordLink("https://example.com", { machine: "m3" }), "https://example.com/?machine=m3");
+  assert.equal(recordLink("https://example.com", { machine: "m3", people: [] }), "https://example.com/?machine=m3");
 });
 
 test("the people link points to its form", () => {
