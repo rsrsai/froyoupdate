@@ -7,13 +7,13 @@
       { "machine": "machine-6", "people": ["person-1", "person-2"] }
     ],
     "2026-12-28": [
-      { "machine": "machine-1", "person": "person-1" },
-      { "machine": "machine-2", "person": "person-1" },
-      { "machine": "machine-3", "person": "person-1" },
-      { "machine": "machine-4", "person": "person-2" },
-      { "machine": "machine-5", "person": "person-2" },
-      { "machine": "machine-6", "person": "person-2" },
-      { "machine": "machine-7", "person": "person-2" }
+      { "machine": "machine-1", "people": ["person-1", "person-2"] },
+      { "machine": "machine-2", "people": ["person-1", "person-2"] },
+      { "machine": "machine-3", "people": ["person-1", "person-2"] },
+      { "machine": "machine-4", "people": ["person-1", "person-2"] },
+      { "machine": "machine-5", "people": ["person-1", "person-2"] },
+      { "machine": "machine-6", "people": ["person-1", "person-2"] },
+      { "machine": "machine-7", "people": ["person-1", "person-2"] }
     ],
     "2027-01-04": [],
     "2027-01-11": [],
