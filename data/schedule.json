@@ -1,7 +1,15 @@
 {
   "timezone": "America/New_York",
   "weeks": {
-    "2026-12-28": [],
+    "2026-12-28": [
+      { "machine": "machine-1", "person": "person-1" },
+      { "machine": "machine-2", "person": "person-1" },
+      { "machine": "machine-3", "person": "person-1" },
+      { "machine": "machine-4", "person": "person-2" },
+      { "machine": "machine-5", "person": "person-2" },
+      { "machine": "machine-6", "person": "person-2" },
+      { "machine": "machine-7", "person": "person-2" }
+    ],
     "2027-01-04": [],
     "2027-01-11": [],
     "2027-01-18": [],
