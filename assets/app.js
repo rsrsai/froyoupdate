@@ -3,6 +3,8 @@ import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from ".
 // The address of the recording service without a path, such as "https://example.com".
 // While it is empty, the links to record a cleaning or plan a week are hidden.
 const RECORDER_URL = "";
+// The recording service refuses cleanings older than this.
+const RECORD_WITHIN_DAYS = 90;
 const WEEKS_PER_PAGE = 8;
 
 const $ = (id) => document.getElementById(id);
@@ -121,6 +123,7 @@ function historyRows(week) {
   };
   if (record?.error) return [row(weekRange(week), "Record could not be loaded", "", "")];
 
+  const canRecord = addDays(week, 6) >= addDays(state.today, -RECORD_WITHIN_DAYS);
   return weekEntries(turnsFor(week), record?.cleanings ?? []).map((entry) => {
     const { machine, person, cleaning } = entry;
     if (cleaning) return row(weekRange(week), machineName(machine), personName(person), formatDate(cleaning.cleanedOn, longDate));
@@ -128,7 +131,7 @@ function historyRows(week) {
       weekRange(week),
       machineName(machine),
       person ? `Not recorded (planned: ${personName(person)})` : "Not recorded",
-      markLinks(entry, "Record it", "plain")[0] ?? "",
+      (canRecord && markLinks(entry, "Record it", "plain")[0]) || "",
     );
     missed.className = "missed";
     return missed;
