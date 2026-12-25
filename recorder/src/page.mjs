@@ -60,6 +60,11 @@ function options(items, chosen) {
   ].join("");
 }
 
+/** People to choose from. Someone no longer offered still shows where they are already chosen. */
+function offered(people, chosen) {
+  return people.filter((p) => !p.hidden || p.id === chosen);
+}
+
 function problemNote(problem) {
   return problem ? `<p class="problem" role="alert">${escape(problem)}</p>` : "";
 }
@@ -77,7 +82,8 @@ export function formPage({ machines, people, today }, values, { problem, status 
     `${problemNote(problem)}
 <form method="post" action="/">
 <label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
-<label>Cleaned by <select name="person" required>${options(people, values.person)}</select></label>
+<label>Cleaned by <select name="person">${options(offered(people, values.person), values.person)}</select></label>
+<label>Not on the list? Type their initials <input name="new_person" maxlength="20" autocomplete="off" value="${escape(values.newPerson)}"></label>
 <label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldestCleaning(today))}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>
 ${codeField("cleaner", "Code")}
 <button>Save</button>
@@ -108,7 +114,7 @@ export function planPage({ machines, people, today }, week, choices, { problem, 
     const answers = [
       { id: "", name: "Not this week" },
       { id: "undecided", name: "Yes, person not decided" },
-      ...people.map((p) => ({ id: `person:${p.id}`, name: p.name })),
+      ...offered(people, choices[id]?.replace("person:", "")).map((p) => ({ id: `person:${p.id}`, name: p.name })),
     ].map((a) => `<option value="${escape(a.id)}"${a.id === choices[id] ? " selected" : ""}>${escape(a.name)}</option>`);
     return `<label>${escape(name)} <select name="machine:${escape(id)}">${answers.join("")}</select></label>`;
   });
@@ -117,6 +123,7 @@ export function planPage({ machines, people, today }, week, choices, { problem, 
     `Plan ${week} to ${addDays(week, 6)}`,
     `<nav>${weekLink(addDays(week, -7), today, "Earlier week")}${weekLink(addDays(week, 7), today, "Later week")}</nav>
 ${problemNote(problem)}
+<p><a href="/people">Change or add people</a></p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
 ${rows.join("\n")}
@@ -139,5 +146,37 @@ export function planSavedPage({ machines, people, today }, week, turns) {
 ${items.length ? `<ul>${items.join("")}</ul>` : "<p>No machines are planned.</p>"}
 <p>The cleaning page can take a few minutes to show it.</p>
 <nav>${weekLink(week, today, "Change this plan")}${weekLink(addDays(week, 7), today, "Plan the next week")}</nav>`,
+  );
+}
+
+/** Names are what was typed for each person's id, and added is what was typed for new people. */
+export function peoplePage({ people }, names, added, { problem, status = 200 } = {}) {
+  const field = (name, value) => `<input name="${escape(name)}" maxlength="40" autocomplete="off" value="${escape(value)}">`;
+  const rows = people
+    .filter((p) => !p.hidden)
+    .map((p) => `<label>${escape(p.name)} ${field(`name:${p.id}`, names[p.id] ?? p.name)}</label>`);
+  return respond(
+    status,
+    "People who clean",
+    `${problemNote(problem)}
+<p>Type initials or a first name. Anyone can see them on the cleaning page.</p>
+<p>A new name also replaces the old one on saved plans and cleanings, so only change a name for the same person. Clear a name to stop offering it.</p>
+<form method="post" action="/people">
+${rows.join("\n")}
+${[0, 1, 2].map((i) => `<label>Add someone ${field("added", added[i] ?? "")}</label>`).join("\n")}
+${codeField("planner", "Planner code")}
+<button>Save people</button>
+</form>`,
+  );
+}
+
+export function peopleSavedPage(people) {
+  const items = people.filter((p) => !p.hidden).map((p) => `<li>${escape(p.name)}</li>`);
+  return respond(
+    200,
+    "People saved",
+    `${items.length ? `<ul>${items.join("")}</ul>` : "<p>Nobody is on the list.</p>"}
+<p>The cleaning page can take a few minutes to show the change.</p>
+<nav><a href="/plan">Plan this week</a><a href="/people">Change people again</a></nav>`,
   );
 }

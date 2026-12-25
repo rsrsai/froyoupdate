@@ -7,6 +7,17 @@ const FURTHEST_PLAN_DAYS = 371; // 53 weeks
 /** A problem to show to the person filling in the form. */
 export class Rejection extends Error {}
 
+const NAME = /^(?=.*\p{L})[\p{L}\p{M}\p{N} .'’-]{1,20}$/u;
+
+/** Checks initials or a first name. The repository is public, so contact details are refused. */
+export function checkName(text) {
+  const name = text.trim().replace(/\s+/g, " ");
+  if (!NAME.test(name) || /\d{5}/.test(name.replace(/[^\p{L}\p{N}]/gu, ""))) {
+    throw new Rejection("Use initials or a first name: up to 20 letters, and no contact details.");
+  }
+  return name;
+}
+
 /** The calendar date, as YYYY-MM-DD, at a moment in a timezone. */
 export function dateIn(timezone, moment) {
   const parts = new Intl.DateTimeFormat("en", {
@@ -43,8 +54,11 @@ export function oldestCleaning(today) {
 export function validate(form, { machines, people, today }) {
   const machine = machines.find((m) => m.id === form.machine);
   if (!machine) throw new Rejection("Choose a machine from the list.");
-  const person = people.find((p) => p.id === form.person);
-  if (!person) throw new Rejection("Choose who cleaned it from the list.");
+  // Typed initials win, because the link from the cleaning page already chooses someone.
+  const person = form.newPerson
+    ? { name: checkName(form.newPerson) }
+    : people.find((p) => p.id === form.person);
+  if (!person) throw new Rejection("Choose who cleaned it, or type their initials.");
   if (!isRealDate(form.cleanedOn)) throw new Rejection("Enter the date it was cleaned.");
   if (form.cleanedOn > today) throw new Rejection("The date is in the future.");
   if (form.cleanedOn < oldestCleaning(today)) {

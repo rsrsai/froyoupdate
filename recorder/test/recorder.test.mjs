@@ -51,6 +51,9 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
         },
         "plan",
       ),
+    people: (fields = {}) =>
+      send({ method: "POST", body: new URLSearchParams({ code: PLAN_CODE, ...fields }) }, "people"),
+    names: () => JSON.parse(github.state.files.get("data/people.json")),
     schedule: () => JSON.parse(github.state.files.get("data/schedule.json")),
     saved: () => JSON.parse(github.state.files.get(FILE)),
   };
@@ -218,6 +221,65 @@ test("every page leads back to the cleaning page", async (t) => {
   const { open, post, plan } = await setup(t);
   const pages = [await open(""), await open("plan"), await post(), await plan(), await post({ code: "wrong" }), await open("nothing")];
   for (const { html } of pages) assert.match(html, /<a href="https:\/\/rsrsai\.github\.io\/froyoupdate\/">/);
+});
+
+const PLACEHOLDERS = {
+  "data/people.json": JSON.stringify({
+    placeholder: true,
+    people: [{ id: "person-1", name: "Placeholder Person 1", github: "x" }, { id: "person-2", name: "Placeholder Person 2" }],
+  }),
+};
+
+test("initials replace placeholders, keep the id, and new people get a new id", async (t) => {
+  const { people, names, open } = await setup(t, PLACEHOLDERS);
+  assert.equal((await people({ "name:person-1": "RB" })).status, 200);
+  assert.equal(names().placeholder, true, "one placeholder is still offered");
+  await people({ "name:person-2": "", added: "J. K" });
+  assert.deepEqual(names(), {
+    people: [
+      { id: "person-1", name: "RB", github: "x" },
+      { id: "person-2", name: "Placeholder Person 2", hidden: true },
+      { id: "person-3", name: "J. K" },
+    ],
+  });
+  for (const path of ["", "plan", "people"]) {
+    const { html } = await open(path);
+    assert.ok(html.includes("RB") && !html.includes("Placeholder Person 2"), path);
+  }
+});
+
+test("a plan keeps someone who is no longer offered", async (t) => {
+  const { people, open } = await setup(t, {
+    ...PLACEHOLDERS,
+    "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [NEXT]: [{ machine: "m1", person: "person-2" }] } }),
+  });
+  await people({ "name:person-2": "" });
+  assert.match((await open(`plan?week=${NEXT}`)).html, /<option value="person:person-2" selected>/);
+});
+
+test("refuses bad names, and the cleaners' code can't change people", async (t) => {
+  const { people, github, post } = await setup(t, PLACEHOLDERS);
+  const bad = ["a@b.co", "555 123 4567", "A 555-1234", "<b>x</b>", "x".repeat(21), "...", "12"];
+  for (const name of bad) {
+    assert.equal((await people({ added: name })).status, 422, name);
+    assert.equal((await post({ new_person: name })).status, 422, name);
+  }
+  assert.equal((await people({ "name:person-1": "RB", "name:person-2": "rb" })).status, 422);
+  assert.equal((await people({ added: "RB", code: CODE })).status, 403);
+  assert.equal(github.commits.length, 0);
+});
+
+test("recording with typed initials adds the person once and wins over the chosen one", async (t) => {
+  const { post, saved, names, github } = await setup(t, PLACEHOLDERS);
+  assert.match((await post({ person: "person-1", new_person: "RB" })).html, /cleaned by RB/);
+  assert.equal((await post({ machine: "m2", new_person: "rb" })).status, 200);
+  assert.deepEqual(saved().cleanings, [record("m1", "person-3"), record("m2", "person-3")]);
+  assert.equal(names().people.length, 3);
+  assert.equal(github.commits.length, 3);
+  // A cleaning that can't be saved doesn't leave a new person behind.
+  assert.equal((await post({ new_person: "ZZ" })).status, 422);
+  assert.equal((await post({ new_person: "ZZ", machine: "nope" })).status, 422);
+  assert.equal(names().people.length, 3);
 });
 
 test("dates follow the timezone, and weeks start on Monday", () => {

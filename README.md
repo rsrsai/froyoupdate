@@ -38,6 +38,9 @@ set it to `false`, once they are real.
 A person may also have an optional `"github"` field with their GitHub login, for
 recording cleanings through GitHub. Like a real name, add it only if they agree.
 
+A person with `"hidden": true` is no longer offered in the forms, but old records still
+show their name.
+
 Other files refer to the `id`, so never change or reuse one. Change `name`
 freely. When a machine or person leaves, stop scheduling them but keep
 them in these lists, so that old records still show a name.
