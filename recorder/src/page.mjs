@@ -1,6 +1,6 @@
 // The HTML that cleaners and the planner see.
 
-import { addDays, canPlan, oldestCleaning, peopleOf, weekOf } from "./record.mjs";
+import { addDays, canPlan, oldestCleaning, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
 
 /** The public cleaning page, which links to these forms. */
 const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
@@ -28,7 +28,8 @@ legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .machine { position: relative; }
 .machine > input { position: absolute; left: 12px; top: 14px; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
 .machine > input + .tick { padding-left: 44px; }
-button.remove { border: 2px solid currentColor; background: none; color: inherit; }
+.picker { margin-bottom: 1.25rem; gap: .5rem; }
+button.plain, button.remove { border: 2px solid currentColor; background: none; color: inherit; }
 .back { margin-top: 2rem; }
 .problem { margin: 0 0 1.25rem; padding: 12px 16px; border-radius: 10px; background: #8f123f; color: #fff; }
 `;
@@ -154,8 +155,25 @@ function weekLink(week, today, text) {
   return canPlan(week, today) ? `<a href="/plan?week=${escape(week)}">${escape(text)}</a>` : "<span></span>";
 }
 
+/** A week named by its Monday, such as "Dec 28 to Jan 3". */
+function weekRange(week) {
+  const format = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return [week, addDays(week, 6)].map((date) => format.format(new Date(`${date}T00:00:00Z`))).join(" to ");
+}
+
+function weekPicker(week, today, weeks) {
+  const choices = plannableWeeks(today).map((id, i) => {
+    const when = ["This week, ", "Next week, "][i] ?? "";
+    return { id, name: `${when}${weekRange(id)}${weeks[id]?.length ? " (planned)" : ""}` };
+  });
+  return `<form method="get" action="/plan" class="picker">
+<label>Week to plan <select name="week">${options(choices, week)}</select></label>
+<button class="plain">Show the chosen week</button>
+</form>`;
+}
+
 /** Turns are the week's plan: a machine, and its people if they are decided. */
-export function planPage({ machines, people, today }, week, turns, { problem, status = 200 } = {}) {
+export function planPage({ machines, people, today, weeks }, week, turns, { problem, status = 200 } = {}) {
   const rows = machines.map(({ id, name }, i) => {
     const turn = turns.find((t) => t.machine === id);
     return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
@@ -164,8 +182,9 @@ export function planPage({ machines, people, today }, week, turns, { problem, st
   });
   return respond(
     status,
-    `Plan ${week} to ${addDays(week, 6)}`,
-    `<nav>${weekLink(addDays(week, -7), today, "Earlier week")}${weekLink(addDays(week, 7), today, "Later week")}</nav>
+    `Plan ${weekRange(week)}`,
+    `${weekPicker(week, today, weeks)}
+<nav>${weekLink(addDays(week, -7), today, "Earlier week")}${weekLink(addDays(week, 7), today, "Later week")}</nav>
 ${problemNote(problem)}
 <p>Tick the machines to clean, then who cleans each one. Leave the people empty if you haven't decided. <a href="/people">Change or add people</a></p>
 <form method="post" action="/plan">
@@ -186,7 +205,7 @@ export function planSavedPage({ machines, people, today }, week, turns) {
   return respond(
     200,
     "Plan saved",
-    `<p>For ${escape(week)} to ${escape(addDays(week, 6))}:</p>
+    `<p>For ${escape(weekRange(week))}:</p>
 ${items.length ? `<ul>${items.join("")}</ul>` : "<p>No machines are planned.</p>"}
 <p>The cleaning page can take a few minutes to show it.</p>
 <nav>${weekLink(week, today, "Change this plan")}${weekLink(addDays(week, 7), today, "Plan the next week")}</nav>`,

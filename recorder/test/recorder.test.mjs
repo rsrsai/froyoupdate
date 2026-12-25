@@ -190,6 +190,16 @@ test("the plan form shows the saved plan and links to nearby weeks", async (t) =
   for (const week of [addDays(weekOf(TODAY), -7), "2999-01-07"]) assert.equal((await open(`plan?week=${week}`)).status, 400);
 });
 
+test("the plan form offers every week, starting with this one", async (t) => {
+  const { open } = await setup(t);
+  const { html } = await open(`plan?week=${NEXT}`);
+  assert.match(html, new RegExp(`<option value="${weekOf(TODAY)}">This week, [^<(]*</option>`));
+  assert.match(html, new RegExp(`<option value="${NEXT}" selected>Next week, [^<]* \\(planned\\)</option>`));
+  const weeks = [...html.matchAll(/<option value="(\d{4}-\d\d-\d\d)"/g)].map((m) => m[1]);
+  assert.equal(weeks.length, 54);
+  assert.equal((await open(`plan?week=${weeks.at(-1)}`)).status, 200);
+});
+
 test("saving a plan replaces only that week and keeps the weeks in order", async (t) => {
   const { plan, schedule, github } = await setup(t);
   const later = addDays(NEXT, 7);
