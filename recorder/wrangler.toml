@@ -1,0 +1,17 @@
+name = "froyo-recorder"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+REPO = "rsrsai/froyoupdate"
+BRANCH = "main"
+
+# Slows down guessing of the code: requests per visitor address, per 60 seconds.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+# Two secrets are set with "wrangler secret put" and never committed:
+#   RECORD_CODE   the code that cleaners type, at least 12 characters
+#   GITHUB_TOKEN  a fine-grained token for REPO only, with Contents read and write
