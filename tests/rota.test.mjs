@@ -1,7 +1,7 @@
 // Run with: node --test tests/rota.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from "../assets/rota.js";
+import { addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } from "../assets/rota.js";
 
 test("a week runs Monday to Sunday, across a new year", () => {
   assert.equal(mondayOf("2026-12-21"), "2026-12-21");
@@ -37,5 +37,6 @@ test("the record link carries what is known", () => {
 });
 
 test("the plan link names the week", () => {
+  assert.equal(peopleLink("https://example.com"), "https://example.com/people");
   assert.equal(planLink("https://example.com", "2026-12-28"), "https://example.com/plan?week=2026-12-28");
 });

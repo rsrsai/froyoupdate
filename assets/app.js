@@ -1,4 +1,4 @@
-import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from "./rota.js";
+import { addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } from "./rota.js";
 
 // The address of the recording service without a path, such as "https://example.com".
 // While it is empty, the links to record a cleaning or plan a week are hidden.
@@ -10,6 +10,7 @@ const WEEKS_PER_PAGE = 8;
 const $ = (id) => document.getElementById(id);
 let state;
 let historyWeeks = WEEKS_PER_PAGE;
+let shownWeek = null; // The week in the calendar, or null for the current week.
 let latestLoad = 0;
 
 async function getJson(path, { optional = false } = {}) {
@@ -64,30 +65,70 @@ const markLinks = (entry, text, className, cleanedOn) =>
 const planLinks = (week, text, className) =>
   RECORDER_URL ? [link(planLink(RECORDER_URL, week), text, className)] : [];
 
-function renderThisWeek() {
-  const { week, today, records } = state;
-  const record = records.get(week);
-  const entries = weekEntries(turnsFor(week), record?.cleanings ?? []);
-  $("this-range").textContent = weekRange(week);
+function calendarTitle(week) {
+  const offset = { [addDays(state.week, -7)]: "Last", [state.week]: "This", [addDays(state.week, 7)]: "Next" }[week];
+  return offset ? `${offset} week’s cleaning` : `Week of ${formatDate(week, { day: "numeric", month: "long" })}`;
+}
 
-  $("this-turns").replaceChildren(...entries.map((entry) => {
-    const item = el("li", {}, el("p", { className: "machine", textContent: machineName(entry.machine) }));
-    if (entry.cleaning) {
-      item.append(el("p", { className: "done", textContent: `Cleaned by ${personName(entry.person)} on ${formatDate(entry.cleaning.cleanedOn, longDate)}` }));
-    } else {
-      item.append(el("p", { textContent: personName(entry.person) }));
-      if (!record?.error) {
-        item.append(el("p", { className: "small", textContent: "Not marked as cleaned yet" }), ...markLinks(entry, "Mark as cleaned", "button", today));
-      }
+function markButton(entry, week) {
+  const { today } = state;
+  const canRecord = week <= today && addDays(week, 6) >= addDays(today, -RECORD_WITHIN_DAYS);
+  // For an earlier week the date is not known, so the form asks for it.
+  return canRecord ? markLinks(entry, "Mark as cleaned", "button", week === state.week ? today : undefined) : [];
+}
+
+// A plan is for a whole week, so machines still to clean sit above the days,
+// and each cleaning sits on the day it was done.
+function renderCalendar() {
+  const week = shownWeek ?? state.week;
+  const { today } = state;
+  const record = state.records.get(week);
+  const turns = turnsFor(week);
+  const entries = weekEntries(turns, record?.cleanings ?? []);
+  const waiting = entries.filter(({ cleaning }) => !cleaning);
+
+  $("calendar-title").textContent = calendarTitle(week);
+  $("calendar-range").textContent = weekRange(week);
+  $("current-week").disabled = week === state.week;
+  $("following-week").disabled = week >= lastWeek();
+
+  let heading = "To clean on any day this week";
+  if (week < state.week) heading = "Planned but not recorded";
+  if (week > state.week) heading = "To clean on any day that week";
+  if (record?.error) heading = "The record for this week could not be loaded. Reload the page to try again.";
+  else if (!turns.length) heading = "Nothing planned";
+  else if (!waiting.length) heading = "Every planned machine is cleaned";
+  $("waiting-title").textContent = heading;
+  $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry) =>
+    el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: personName(entry.person) }), ...markButton(entry, week))));
+  $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")),
+    ...(RECORDER_URL ? [link(peopleLink(RECORDER_URL), "Change people", "plain")] : []));
+
+  $("days").replaceChildren(...Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(week, i);
+    const day = el("li", {}, el("h2", {},
+      el("span", { textContent: formatDate(date, { weekday: "short" }) }), " ",
+      el("span", { className: "date", textContent: formatDate(date) })));
+    if (date === today) {
+      day.className = "today";
+      day.setAttribute("aria-current", "date");
     }
-    return item;
+    day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, person }) =>
+      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${personName(person)}` }))));
+    return day;
   }));
+}
 
-  const note = [];
-  if (!entries.length) note.push(el("p", { className: "machine", textContent: "Nothing planned this week" }));
-  if (record?.error) note.push(el("p", { textContent: "This week’s record could not be loaded. Reload the page to try again." }));
-  note.push(...planLinks(week, turnsFor(week).length ? "Change this week’s plan" : "Plan this week", "plain"));
-  $("this-note").replaceChildren(...note);
+const lastWeek = () => [addDays(state.week, 7), ...Object.keys(state.schedule.weeks)].sort().at(-1);
+
+async function showWeek(week) {
+  shownWeek = week === state.week ? null : week;
+  if (week < state.week && !state.records.has(week)) {
+    const record = await getRecord(week);
+    state.records.set(week, record);
+    if (shownWeek !== week) return; // Another week was chosen while this one loaded.
+  }
+  renderCalendar();
 }
 
 function turnList(turns) {
@@ -148,7 +189,7 @@ function renderHistory() {
 }
 
 function render() {
-  renderThisWeek();
+  renderCalendar();
   renderNextWeek();
   renderAhead();
   renderHistory();
@@ -170,7 +211,9 @@ async function load() {
     ]);
     const today = todayIn(schedule.timezone);
     const week = mondayOf(today);
-    const records = await loadRecords(pastWeeks(week, 0, historyWeeks + 1));
+    const weeks = pastWeeks(week, 0, historyWeeks + 1);
+    if (shownWeek && shownWeek < weeks.at(-1)) weeks.push(shownWeek);
+    const records = await loadRecords(weeks);
     if (thisLoad !== latestLoad) return;
     state = {
       today,
@@ -192,6 +235,10 @@ async function load() {
   }
   $("loading").hidden = true;
 }
+
+$("previous-week").addEventListener("click", () => showWeek(addDays(shownWeek ?? state.week, -7)));
+$("current-week").addEventListener("click", () => showWeek(state.week));
+$("following-week").addEventListener("click", () => showWeek(addDays(shownWeek ?? state.week, 7)));
 
 $("older").addEventListener("click", async () => {
   $("older").disabled = true;
