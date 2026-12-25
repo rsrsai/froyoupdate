@@ -9,7 +9,7 @@
 <script type="module" src="assets/app.js"></script>
 </head>
 <body>
-<p id="placeholder" class="band notice" hidden>Some of this is placeholder data. The names and dates are made up until the files in <a href="https://github.com/rsrsai/froyoupdate/tree/main/data">data/</a> are filled in.</p>
+<p id="placeholder" class="band notice" hidden>Some of this is placeholder data, such as names or past cleanings, until the files in <a href="https://github.com/rsrsai/froyoupdate/tree/main/data">data/</a> are filled in.</p>
 <main>
   <p id="loading" class="band">Loading the cleaning rota…</p>
   <p id="error" class="band" role="alert" hidden></p>
@@ -19,9 +19,8 @@
       <div>
         <h1 id="this-title">This week’s cleaning</h1>
         <p id="this-range"></p>
-        <p id="this-machine" class="big"></p>
-        <p id="this-person" class="who"></p>
-        <div id="this-status"></div>
+        <ul id="this-turns"></ul>
+        <div id="this-note"></div>
       </div>
       <svg viewBox="0 0 300 330" aria-hidden="true">
         <ellipse cx="158" cy="312" rx="92" ry="12" fill="#7d0f3c"/>
@@ -36,7 +35,11 @@
     </section>
     <section class="band next" aria-labelledby="next-title">
       <div><h2 id="next-title">Up next week</h2><p id="next-range"></p></div>
-      <div><p id="next-person" class="who"></p><p id="next-machine"></p></div>
+      <div id="next-turns"></div>
+    </section>
+    <section id="ahead" class="band" aria-labelledby="ahead-title">
+      <h2 id="ahead-title">Weeks ahead</h2>
+      <ul id="ahead-weeks"></ul>
     </section>
     <section class="band" aria-labelledby="history-title">
       <h2 id="history-title">Past cleanings</h2>

@@ -1,4 +1,4 @@
-// Date and rotation rules. The data format is described in README.md.
+// Date, planning and link rules. The data format is described in README.md.
 // Dates are "YYYY-MM-DD" strings, and a week is named by its Monday.
 
 const DAY = 86400000;
@@ -21,22 +21,33 @@ export function todayIn(timeZone, now = new Date()) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-// Whose turn it is, or null before the rotation starts or when a list is empty.
-export function planFor(week, { startWeek, machineOrder, personOrder }) {
-  const n = Math.round((toMs(week) - toMs(startWeek)) / (7 * DAY));
-  if (!(n >= 0) || !machineOrder.length || !personOrder.length) return null;
-  return {
-    machine: machineOrder[n % machineOrder.length],
-    person: personOrder[n % personOrder.length],
-  };
+// Joins what was planned for a week with what was cleaned. Each machine appears
+// once per cleaning; a planned machine with no record has cleaning: null.
+export function weekEntries(turns, cleanings) {
+  const planned = turns.flatMap(({ machine, person }) => {
+    const done = cleanings.filter((cleaning) => cleaning.machine === machine);
+    return done.length
+      ? done.map((cleaning) => ({ machine, person: cleaning.person, cleaning }))
+      : [{ machine, person, cleaning: null }];
+  });
+  const extra = cleanings
+    .filter(({ machine }) => !turns.some((turn) => turn.machine === machine))
+    .map((cleaning) => ({ machine: cleaning.machine, person: cleaning.person, cleaning }));
+  return [...planned, ...extra];
 }
 
-// Opens the recording form with the known values filled in. The form asks for
-// the date when cleanedOn is left out.
+// Links to the forms in the recording service. A value that is not known yet is
+// left out, and the form asks for it.
 export function recordLink(recorderUrl, { machine, person, cleanedOn }) {
-  const url = new URL(recorderUrl);
+  const url = new URL("/", recorderUrl);
   url.searchParams.set("machine", machine);
-  url.searchParams.set("person", person);
+  if (person) url.searchParams.set("person", person);
   if (cleanedOn) url.searchParams.set("cleaned_on", cleanedOn);
+  return url.href;
+}
+
+export function planLink(recorderUrl, week) {
+  const url = new URL("/plan", recorderUrl);
+  url.searchParams.set("week", week);
   return url.href;
 }

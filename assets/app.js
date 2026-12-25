@@ -1,7 +1,7 @@
-import { addDays, mondayOf, planFor, recordLink, todayIn } from "./rota.js";
+import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from "./rota.js";
 
-// The full address of the recording form, such as "https://example.com/record".
-// While it is empty, the "Mark as cleaned" and "Record it" links are hidden.
+// The address of the recording service without a path, such as "https://example.com".
+// While it is empty, the links to record a cleaning or plan a week are hidden.
 const RECORDER_URL = "";
 const WEEKS_PER_PAGE = 8;
 
@@ -41,69 +41,76 @@ function el(tag, props = {}, ...children) {
 }
 
 function formatDate(date, options = { day: "numeric", month: "short" }) {
-  const year = date.slice(0, 4) === state.today.slice(0, 4) ? undefined : "numeric";
+  // The year only helps when the date is more than about half a year away.
+  const near = date > addDays(state.today, -180) && date < addDays(state.today, 180);
+  const year = near ? undefined : "numeric";
   return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { ...options, year, timeZone: "UTC" });
 }
 const weekRange = (week) => `${formatDate(week)} to ${formatDate(addDays(week, 6))}`;
 const machineName = (id) => state.machines.get(id) ?? id;
-const personName = (id) => state.people.get(id) ?? id;
+const personName = (id) => (id ? state.people.get(id) ?? id : "Nobody assigned yet");
+const turnsFor = (week) => state.schedule.weeks[week] ?? [];
+const longDate = { weekday: "short", day: "numeric", month: "short" };
 
-function markLink(plan, text, cleanedOn) {
-  return el("a", {
-    className: "mark",
-    href: recordLink(RECORDER_URL, { ...plan, cleanedOn }),
-    target: "_blank",
-    rel: "noopener",
-    textContent: text,
-  });
+function link(href, text, className) {
+  return el("a", { className, href, target: "_blank", rel: "noopener", textContent: text });
 }
 
-function cleaningLine({ machine, person, cleanedOn }) {
-  return `${personName(person)} cleaned ${machineName(machine)} on ${formatDate(cleanedOn, { weekday: "long", day: "numeric", month: "short" })}.`;
-}
+// These return an empty list when there is no recording service to link to.
+const markLinks = (entry, text, className, cleanedOn) =>
+  RECORDER_URL ? [link(recordLink(RECORDER_URL, { ...entry, cleanedOn }), text, className)] : [];
+const planLinks = (week, text, className) =>
+  RECORDER_URL ? [link(planLink(RECORDER_URL, week), text, className)] : [];
 
 function renderThisWeek() {
-  const { week, plan, records } = state;
+  const { week, today, records } = state;
   const record = records.get(week);
-  const cleanings = record?.cleanings ?? [];
-  const planDone = plan && cleanings.some((cleaning) => cleaning.machine === plan.machine);
-
+  const entries = weekEntries(turnsFor(week), record?.cleanings ?? []);
   $("this-range").textContent = weekRange(week);
-  const { startWeek } = state.rotation;
-  $("this-machine").textContent = plan ? machineName(plan.machine) : "Nobody is scheduled";
-  $("this-person").textContent = plan
-    ? `${personName(plan.person)}’s turn to clean`
-    : week < startWeek ? `The rotation starts on ${formatDate(startWeek, { weekday: "long", day: "numeric", month: "long" })}` : "";
 
-  const status = [];
-  if (record?.error) {
-    status.push(el("p", { textContent: "This week’s record could not be loaded. Reload the page to try again." }));
-  } else {
-    status.push(...cleanings.map((cleaning) => el("p", { className: "done", textContent: cleaningLine(cleaning) })));
-    if (plan && !planDone) {
-      status.push(el("p", { textContent: "Not marked as cleaned yet" }));
-      if (RECORDER_URL) {
-        status.push(
-          markLink(plan, "Mark as cleaned", state.today),
-          el("p", { className: "hint", textContent: "The page can take a few minutes to update." }),
-        );
+  $("this-turns").replaceChildren(...entries.map((entry) => {
+    const item = el("li", {}, el("p", { className: "machine", textContent: machineName(entry.machine) }));
+    if (entry.cleaning) {
+      item.append(el("p", { className: "done", textContent: `Cleaned by ${personName(entry.person)} on ${formatDate(entry.cleaning.cleanedOn, longDate)}` }));
+    } else {
+      item.append(el("p", { textContent: personName(entry.person) }));
+      if (!record?.error) {
+        item.append(el("p", { className: "small", textContent: "Not marked as cleaned yet" }), ...markLinks(entry, "Mark as cleaned", "button", today));
       }
     }
-  }
-  $("this-status").replaceChildren(...status);
+    return item;
+  }));
+
+  const note = [];
+  if (!entries.length) note.push(el("p", { className: "machine", textContent: "Nothing planned this week" }));
+  if (record?.error) note.push(el("p", { textContent: "This week’s record could not be loaded. Reload the page to try again." }));
+  note.push(...planLinks(week, turnsFor(week).length ? "Change this week’s plan" : "Plan this week", "plain"));
+  $("this-note").replaceChildren(...note);
+}
+
+function turnList(turns) {
+  if (!turns.length) return el("p", { className: "undecided", textContent: "Not decided yet" });
+  return el("ul", { className: "turns" }, ...turns.map(({ machine, person }) =>
+    el("li", {}, el("strong", { textContent: machineName(machine) }), ` ${personName(person)}`)));
 }
 
 function renderNextWeek() {
   const next = addDays(state.week, 7);
-  const plan = planFor(next, state.rotation);
+  const turns = turnsFor(next);
   $("next-range").textContent = weekRange(next);
-  $("next-person").textContent = plan ? personName(plan.person) : "Nobody is scheduled";
-  $("next-machine").textContent = plan ? machineName(plan.machine) : "";
+  $("next-turns").replaceChildren(turnList(turns), ...planLinks(next, turns.length ? "Change next week’s plan" : "Plan next week", "plain"));
+}
+
+function renderAhead() {
+  const next = addDays(state.week, 7);
+  const weeks = Object.keys(state.schedule.weeks).filter((week) => week > next).sort();
+  $("ahead").hidden = !weeks.length;
+  $("ahead-weeks").replaceChildren(...weeks.map((week) =>
+    el("li", {}, el("h3", { textContent: weekRange(week) }), turnList(turnsFor(week)), ...planLinks(week, `${turnsFor(week).length ? "Change plan" : "Plan"} for ${formatDate(week)}`, "plain"))));
 }
 
 function historyRows(week) {
   const record = state.records.get(week);
-  const plan = planFor(week, state.rotation);
   const row = (...cells) => {
     const labels = ["Week", "Machine", "Cleaned by", "Cleaned on"];
     return el("tr", {}, ...cells.map((cell, i) => {
@@ -114,19 +121,18 @@ function historyRows(week) {
   };
   if (record?.error) return [row(weekRange(week), "Record could not be loaded", "", "")];
 
-  const rows = (record?.cleanings ?? []).map(({ machine, person, cleanedOn }) =>
-    row(weekRange(week), machineName(machine), personName(person), formatDate(cleanedOn, { weekday: "short", day: "numeric", month: "short" })));
-  if (plan && !record?.cleanings.some(({ machine }) => machine === plan.machine)) {
+  return weekEntries(turnsFor(week), record?.cleanings ?? []).map((entry) => {
+    const { machine, person, cleaning } = entry;
+    if (cleaning) return row(weekRange(week), machineName(machine), personName(person), formatDate(cleaning.cleanedOn, longDate));
     const missed = row(
       weekRange(week),
-      machineName(plan.machine),
-      `Not recorded (${personName(plan.person)}’s turn)`,
-      RECORDER_URL ? markLink(plan, "Record it") : "",
+      machineName(machine),
+      person ? `Not recorded (planned: ${personName(person)})` : "Not recorded",
+      markLinks(entry, "Record it", "plain")[0] ?? "",
     );
     missed.className = "missed";
-    rows.push(missed);
-  }
-  return rows;
+    return missed;
+  });
 }
 
 function renderHistory() {
@@ -141,6 +147,7 @@ function renderHistory() {
 function render() {
   renderThisWeek();
   renderNextWeek();
+  renderAhead();
   renderHistory();
   $("placeholder").hidden = !state.placeholder && ![...state.records.values()].some((record) => record?.placeholder);
 }
@@ -155,22 +162,21 @@ const pastWeeks = (week, from, to) =>
 async function load() {
   const thisLoad = ++latestLoad;
   try {
-    const [machines, people, rotation] = await Promise.all([
-      getJson("data/machines.json"), getJson("data/people.json"), getJson("data/rotation.json"),
+    const [machines, people, schedule] = await Promise.all([
+      getJson("data/machines.json"), getJson("data/people.json"), getJson("data/schedule.json"),
     ]);
-    const today = todayIn(rotation.timezone);
+    const today = todayIn(schedule.timezone);
     const week = mondayOf(today);
     const records = await loadRecords(pastWeeks(week, 0, historyWeeks + 1));
     if (thisLoad !== latestLoad) return;
     state = {
       today,
       week,
-      rotation,
-      plan: planFor(week, rotation),
+      schedule,
       machines: new Map(machines.machines.map(({ id, name }) => [id, name])),
       people: new Map(people.people.map(({ id, name }) => [id, name])),
       records: new Map(records),
-      placeholder: machines.placeholder || people.placeholder || rotation.placeholder,
+      placeholder: machines.placeholder || people.placeholder || schedule.placeholder,
     };
     render();
     $("error").hidden = true;
