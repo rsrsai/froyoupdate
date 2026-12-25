@@ -5,7 +5,8 @@ A weekly record of which froyo machine was cleaned and by whom. The data lives
 in this repository as JSON files, so git keeps the history of every change.
 
 > **Some data here is placeholder data.** The machines, dates and timezone are
-> real. The people and the recorded cleanings are made up. Files with `"placeholder": true` still need real values.
+> real. The people and the recorded cleanings are made up. Files with
+> `"placeholder": true` still need real values.
 
 > **This repository is public.** Never commit phone numbers, email addresses or
 > other contact details. Use a real name only if that person agrees to it being public.
@@ -81,7 +82,8 @@ each machine to clean that week. This example is not the real schedule.
 ```
 
 - `week` matches the file name.
-- `cleanings` is a list, with one entry for each machine cleaned that week.
+- `cleanings` is a list, with one entry for each machine cleaned that
+  week. A machine appears at most once a week.
 - `machine` and `person` say what really happened, which may differ from the
   schedule, for example after a swap.
 - `cleanedOn` is the date of the cleaning and falls inside that week.
