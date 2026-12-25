@@ -144,6 +144,20 @@ async function planForm(request, env, url) {
   });
 }
 
+/** What still has to be set in Cloudflare. Names settings but never shows their values. */
+function setupProblems(env, codeName) {
+  const set = (name) => (env[name] ?? "").trim();
+  const missing = ["GITHUB_TOKEN", codeName].filter((name) => !set(name));
+  if (missing.length) return missing.map((name) => `${name} is missing`);
+  const problems = [];
+  if (set(codeName).length < MIN_CODE_LENGTH) {
+    problems.push(`${codeName} needs at least ${MIN_CODE_LENGTH} characters`);
+  }
+  // The same code for both would let every cleaner change the plan.
+  if (set("RECORD_CODE") === set("PLAN_CODE")) problems.push("RECORD_CODE and PLAN_CODE must be different");
+  return problems;
+}
+
 const FORMS = {
   "/": { show: cleaningForm, secret: "RECORD_CODE" },
   "/plan": { show: planForm, secret: "PLAN_CODE" },
@@ -156,13 +170,9 @@ async function handle(request, env) {
   if (request.method !== "GET" && request.method !== "POST") {
     return messagePage(405, "Not allowed", "This address only shows and saves the form.");
   }
-  // The same code for both would let every cleaner change the plan.
-  const code = (env[form.secret] ?? "").trim();
-  if (!env.GITHUB_TOKEN || code.length < MIN_CODE_LENGTH || env.RECORD_CODE?.trim() === env.PLAN_CODE?.trim()) {
-    console.error(
-      `Set GITHUB_TOKEN and ${form.secret}. Codes need at least ${MIN_CODE_LENGTH} characters and must differ from each other.`,
-    );
-    return messagePage(500, "Not set up yet", "This form is not set up yet. Tell whoever runs the page.");
+  const problems = setupProblems(env, form.secret);
+  if (problems.length) {
+    return messagePage(500, "Not set up yet", `In the Cloudflare settings: ${problems.join("; ")}.`);
   }
 
   const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
