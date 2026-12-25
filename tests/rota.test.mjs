@@ -1,7 +1,13 @@
 // Run with: node --test tests/rota.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } from "../assets/rota.js";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+// The rules are a script inside the page, so take them out and run them here.
+const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const [, rules] = page.match(/<script id="rules">([\s\S]*?)<\/script>/);
+const { addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, mondayOf, peopleLink, planLink, recordLink, todayIn, weekEntries })`);
 
 test("a week runs Monday to Sunday, across a new year", () => {
   assert.equal(mondayOf("2026-12-21"), "2026-12-21");
@@ -42,4 +48,9 @@ test("the people link points to its form", () => {
 
 test("the plan link names the week", () => {
   assert.equal(planLink("https://example.com", "2026-12-28"), "https://example.com/plan?week=2026-12-28");
+});
+
+test("the page keeps its styles and scripts in one file", () => {
+  // Separate files can be cached at different versions, which breaks the page.
+  assert.doesNotMatch(page, /<script[^>]*\ssrc=|<link[^>]*rel="stylesheet"|\bimport\b[^;]*["']\.\.?\//);
 });
