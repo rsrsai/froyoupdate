@@ -36,7 +36,8 @@ Leave it out, or set it to `false`, once they are real.
 ```
 
 A person may also have an optional `"github"` field with their GitHub login, for
-recording cleanings through GitHub. Like a real name, add it only if they agree.
+recording cleanings through GitHub and for being @mentioned in reminder issues.
+Both are public, so add it only if they agree to that.
 
 Other files refer to the `id`, so never change or reuse one. Change `name`
 freely. When a machine or person leaves, take them out of the rotation but keep
