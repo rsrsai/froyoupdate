@@ -3,6 +3,7 @@
   "cleanings": [
     { "machine": "machine-4", "person": "person-1", "cleanedOn": "2026-12-24" },
     { "machine": "machine-1", "people": ["person-1", "person-2"], "cleanedOn": "2026-12-25" },
-    { "machine": "machine-2", "people": ["person-1", "person-2"], "cleanedOn": "2026-12-25" }
+    { "machine": "machine-2", "people": ["person-1", "person-2"], "cleanedOn": "2026-12-25" },
+    { "machine": "machine-6", "people": ["person-1", "person-2"], "cleanedOn": "2026-12-25" }
   ]
 }
