@@ -76,6 +76,13 @@ export async function saveAccess(env, { emails, add, remove }) {
   await env.PRIVATE.put(STORE_KEY, JSON.stringify({ emails, removed }));
 }
 
+/** The id of the person that an email address belongs to, if the admin linked it to one. */
+export async function personWith(env, email) {
+  if (!env.PRIVATE) return undefined;
+  const { emails } = await readStore(env);
+  return Object.keys(emails).find((id) => emails[id] === email);
+}
+
 /** Whether someone was removed after they signed in. Cloudflare only checks its list when they sign in. */
 export async function wasRemoved(env, { email, since }) {
   if (!env.PRIVATE) return false;

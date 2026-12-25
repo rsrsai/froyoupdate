@@ -17,6 +17,19 @@ const TABS = [
   { address: CLEANING_PAGE, name: "Main page" },
 ];
 
+/** Tapping an empty time fills in the current time where the machines are, and opens the clock. */
+const CLOCK_SCRIPT = `
+for (const input of document.querySelectorAll("input[type=time]")) {
+  input.addEventListener("click", () => {
+    if (!input.value) {
+      const { timeZone } = input.dataset;
+      input.value = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+    }
+    try { input.showPicker(); } catch { /* Browsers without a clock let people type. */ }
+  });
+}
+`;
+
 const STYLE = `
 :root { color-scheme: light dark; --bg: light-dark(#fff, #241019); --ink: light-dark(#2b1019, #fbeaf0); --soft: light-dark(#6f4a58, #d3aebc); }
 * { box-sizing: border-box; }
@@ -47,6 +60,9 @@ legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .machine { position: relative; }
 .machine > input { position: absolute; left: 12px; top: 14px; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
 .machine > input + .tick { padding-left: 44px; }
+.times { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.times input { min-width: 0; }
+.hint { margin: .25rem 0 0; color: var(--soft); }
 .person { display: grid; gap: .75rem; padding: 12px; border: 1px solid var(--soft); border-radius: 10px; }
 .person label { font-weight: 400; }
 .picker { margin-bottom: 1.25rem; gap: .5rem; }
@@ -71,8 +87,12 @@ function respond(tab, status, title, body) {
   return { tab, status, title, body };
 }
 
-/** The user is { email, admin }, or null if nobody is signed in. */
+/**
+ * The user is { email, admin, person }, or null if nobody is signed in. The person is missing
+ * if the email is linked to nobody. The email itself is never shown here.
+ */
 export function render({ tab, status, title, body }, user) {
+  const nonce = crypto.randomUUID();
   const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -83,7 +103,8 @@ ${tabBar(tab, user)}
 <h1>${escape(title)}</h1>
 ${body}
 <p class="back"><a href="${CLEANING_PAGE}">Back to the cleaning page</a></p>
-${user ? `<p>Signed in as ${escape(user.email)}. <a href="${SIGN_OUT}">Sign out</a></p>` : ""}
+${user ? `<p>Signed in${user.person ? ` as ${escape(user.person.name)}` : ""}. <a href="${SIGN_OUT}">Sign out</a></p>` : ""}
+<script nonce="${nonce}">${CLOCK_SCRIPT}</script>
 </html>
 `;
   return new Response(html, {
@@ -92,7 +113,7 @@ ${user ? `<p>Signed in as ${escape(user.email)}. <a href="${SIGN_OUT}">Sign out<
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
       // Not "no-referrer": browsers then hide which site a form was sent from, which saving checks.
       "Referrer-Policy": "same-origin",
       "X-Content-Type-Options": "nosniff",
@@ -126,15 +147,34 @@ function names(people, ids) {
   return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : (list[0] ?? "");
 }
 
+/** A time such as "14:05" as "2:05 PM". */
+function clock(time) {
+  const format = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  return format.format(new Date(`2000-01-01T${time}:00Z`));
+}
+
+/** When a cleaning was done: its date, and its times if they were recorded. */
+function when({ cleanedOn, startedAt, endedAt }) {
+  if (startedAt && endedAt) return `${cleanedOn}, ${clock(startedAt)} to ${clock(endedAt)}`;
+  if (startedAt) return `${cleanedOn}, from ${clock(startedAt)}`;
+  return endedAt ? `${cleanedOn}, until ${clock(endedAt)}` : cleanedOn;
+}
+
+const updatedBy = (people, entry) => (entry.updatedBy ? `Updated by ${names(people, [entry.updatedBy])}.` : "");
+
 function problemNote(problem) {
   return problem ? `<p class="problem" role="alert">${escape(problem)}</p>` : "";
 }
 
-function cleaningFields({ machines, people, today }, values, oldest) {
+function cleaningFields({ machines, people, today, timezone }, values, oldest) {
+  const time = (name, label, value) =>
+    `<label>${label} <input type="time" name="${name}" data-time-zone="${escape(timezone)}" value="${escape(value ?? "")}"></label>`;
   return `<label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
 <fieldset><legend>Cleaned by</legend><div class="ticks">${personTicks("person", people, values.people)}</div></fieldset>
 <label>Someone else? Type their initials <input name="new_person" maxlength="20" autocomplete="off" value="${escape(values.newPerson)}"></label>
-<label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldest)}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>`;
+<label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldest)}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>
+<div><div class="times">${time("started_at", "Start time", values.startedAt)}${time("ended_at", "End time", values.endedAt)}</div>
+<p class="hint">Tap a time to fill in the current time. You can leave the times empty.</p></div>`;
 }
 
 export function formPage(lists, values, { problem, status = 200 } = {}) {
@@ -156,7 +196,7 @@ export function editListPage({ machines, people }, weeks, older) {
   const sections = weeks.map(({ week, cleanings }) => {
     const items = cleanings.map((c) => {
       const address = `/edit?${new URLSearchParams({ week, machine: c.machine })}`;
-      const text = `${machineName(c.machine)}, cleaned by ${names(people, peopleOf(c))} on ${c.cleanedOn}`;
+      const text = `${machineName(c.machine)}, cleaned by ${names(people, peopleOf(c))} on ${when(c)}. ${updatedBy(people, c)}`.trim();
       return `<li><a href="${escape(address)}">${escape(text)}</a></li>`;
     });
     return `<h2>${escape(weekRange(week))}</h2>\n<ul class="records">${items.join("")}</ul>`;
@@ -178,6 +218,7 @@ export function editPage(lists, original, values, { problem, status = 200 } = {}
     status,
     "Edit a cleaning",
     `${problemNote(problem)}
+${original.updatedBy ? `<p>${escape(updatedBy(lists.people, original))}</p>` : ""}
 <form method="post" action="/edit">
 <input type="hidden" name="week" value="${escape(weekOf(original.cleanedOn))}">
 <input type="hidden" name="original" value="${escape(JSON.stringify(original))}">
@@ -188,13 +229,29 @@ ${cleaningFields(lists, values, oldest)}
   );
 }
 
-export function savedPage({ machines, people }, entry, { tab, title = "Saved" }) {
+function sentence({ machines, people }, entry) {
   const machine = machines.find((m) => m.id === entry.machine)?.name ?? entry.machine;
+  return escape(`${machine} was cleaned by ${names(people, peopleOf(entry))} on ${when(entry)}.`);
+}
+
+export function savedPage(lists, entry, { tab, user }) {
+  const link = user.admin ? 'Add your email next to your short name on <a href="/people">People</a>.' : "Ask the admin to add your email next to your short name.";
   return respond(
     tab,
     200,
-    title,
-    `<p>${escape(machine)} was cleaned by ${escape(names(people, peopleOf(entry)))} on ${escape(entry.cleanedOn)}.${title === "Removed" ? " This record is no longer on the list." : ""}</p>
+    "Saved",
+    `<p>${sentence(lists, entry)} ${escape(updatedBy(lists.people, entry))}</p>
+${user.person ? "" : `<p>This record can't show who saved it yet. ${link}</p>`}
+<p>The cleaning page can take a few minutes to show it.</p>`,
+  );
+}
+
+export function removedPage(lists, entry) {
+  return respond(
+    "/edit",
+    200,
+    "Removed",
+    `<p>${sentence(lists, entry)} This record is no longer on the list.</p>
 <p>The cleaning page can take a few minutes to show it.</p>`,
   );
 }
@@ -302,7 +359,7 @@ export function peoplePage({ people }, access, typed, { problem, status = 200 } 
 <p>Short names are initials or a first name. Anyone can see them on the cleaning page. A new name also replaces the old one on saved plans and cleanings, so only change a name for the same person.</p>
 ${
   access
-    ? "<p>Everyone with an email here can sign in and record cleanings. Emails stay private. Clear an email to stop that person from signing in. Clear a name to stop offering it too.</p>"
+    ? "<p>Everyone with an email here can sign in and record cleanings. Emails are only shown on this page. Records show the short name of whoever saved them. Clear an email to stop that person from signing in. Clear a name to stop offering it too.</p>"
     : `<p>Clear a name to stop offering it.${problem ? "" : " To add emails here, an ACCESS_TOKEN has to be set in Cloudflare first."}</p>`
 }
 <form method="post" action="/people">
@@ -318,7 +375,7 @@ ${others.length ? `<fieldset><legend>Can also sign in, without a short name</leg
 export function peopleSavedPage(people, emails) {
   const items = people
     .filter((p) => !p.hidden)
-    .map((p) => `<li>${escape(p.name)}${emails[p.id] ? `, ${escape(emails[p.id])}` : ""}</li>`);
+    .map((p) => `<li>${escape(p.name)}${emails[p.id] ? ", can sign in" : ""}</li>`);
   return respond(
     "/people",
     200,
