@@ -1,6 +1,7 @@
 {
   "week": "2026-12-21",
   "cleanings": [
-    { "machine": "machine-4", "person": "person-1", "cleanedOn": "2026-12-24" }
+    { "machine": "machine-4", "person": "person-1", "cleanedOn": "2026-12-24" },
+    { "machine": "machine-1", "people": ["person-1", "person-2"], "cleanedOn": "2026-12-25" }
   ]
 }
