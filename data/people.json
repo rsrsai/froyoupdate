@@ -3,6 +3,7 @@
     { "id": "person-1", "name": "RB" },
     { "id": "person-2", "name": "AR" },
     { "id": "person-3", "name": "DI" },
-    { "id": "person-4", "name": "AB" }
+    { "id": "person-4", "name": "AB" },
+    { "id": "person-5", "name": "PR" }
   ]
 }
