@@ -1,0 +1,9 @@
+{
+  "placeholder": true,
+  "people": [
+    { "id": "person-1", "name": "Placeholder Person 1" },
+    { "id": "person-2", "name": "Placeholder Person 2" },
+    { "id": "person-3", "name": "Placeholder Person 3" },
+    { "id": "person-4", "name": "Placeholder Person 4" }
+  ]
+}
