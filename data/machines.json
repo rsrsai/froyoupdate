@@ -1,0 +1,11 @@
+{
+  "machines": [
+    { "id": "machine-1", "name": "Machine 1" },
+    { "id": "machine-2", "name": "Machine 2" },
+    { "id": "machine-3", "name": "Machine 3" },
+    { "id": "machine-4", "name": "Machine 4" },
+    { "id": "machine-5", "name": "Machine 5" },
+    { "id": "machine-6", "name": "Machine 6" },
+    { "id": "machine-7", "name": "Machine 7" }
+  ]
+}
