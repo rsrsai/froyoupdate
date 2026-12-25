@@ -35,6 +35,9 @@ Leave it out, or set it to `false`, once they are real.
 { "people": [{ "id": "person-1", "name": "Placeholder Person 1" }] }
 ```
 
+A person may also have an optional `"github"` field with their GitHub login, for
+recording cleanings through GitHub. Like a real name, add it only if they agree.
+
 Other files refer to the `id`, so never change or reuse one. Change `name`
 freely. When a machine or person leaves, take them out of the rotation but keep
 them in these lists, so that old records still show a name.
