@@ -39,7 +39,7 @@ class ReminderTest(unittest.TestCase):
 
     def test_unknown_id_and_placeholder(self):
         self.write("rotation", {**self.rotation, "placeholder": True})
-        self.assertTrue(build_reminder(self.data, date(2026, 12, 25))["placeholder"])
+        self.assertIn("placeholder data", build_reminder(self.data, date(2026, 12, 25))["body"])
         self.write("rotation", {**self.rotation, "machineOrder": ["gone"]})
         with self.assertRaisesRegex(ValueError, "gone"):
             self.title("2026-12-25")

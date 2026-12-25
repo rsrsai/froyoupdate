@@ -63,12 +63,11 @@ def build_reminder(data_dir, today=None):
         f"The week runs from Monday {week} to Sunday {week + timedelta(days=6)}.\n"
     )
     if placeholder:
-        body = "This uses placeholder data, so the names are made up.\n\n" + body
+        body = body + "\nSome of the data behind this reminder is still placeholder data.\n"
     return {
         "person": person_id,
         "title": f"Cleaning reminder for the week of {week}: {person['name']}, {machine['name']}",
         "body": body,
-        "placeholder": placeholder,
     }
 
 

@@ -7,8 +7,9 @@ out from `data/rotation.json`, `data/machines.json` and `data/people.json`.
 - **When:** Fridays at 9:07 AM US Eastern time, for the week that starts on the next Monday.
   The day and time are guesses to confirm. Change `cron` and `timezone` in the workflow.
 - **Who gets it:** only the person whose turn it is. This is a guess to confirm.
-- **Placeholder data:** scheduled runs send nothing while any of the three files
-  has `"placeholder": true`.
+- **Turning it on:** scheduled runs send nothing until the secrets below are set.
+- **Placeholder data:** while any of the three files has `"placeholder": true`,
+  the email says that some of its data is a placeholder.
 
 ## Set up the email
 

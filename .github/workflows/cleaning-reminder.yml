@@ -39,9 +39,8 @@ jobs:
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
           REMINDER_EMAILS: ${{ secrets.REMINDER_EMAILS }}
         run: |
-          reminder="$RUNNER_TEMP/reminder.json"
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && jq -e .placeholder "$reminder" > /dev/null; then
-            echo "::notice::Not sent, because the data files are still marked as placeholders."
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -z "$MAIL_USERNAME$MAIL_PASSWORD$REMINDER_EMAILS" ]; then
+            echo "::notice::Not sent, because email is not set up yet. See docs/reminder.md."
             exit 0
           fi
-          python3 scripts/send_reminder.py < "$reminder"
+          python3 scripts/send_reminder.py < "$RUNNER_TEMP/reminder.json"
