@@ -1,5 +1,7 @@
+# Settings for the recorder service. This file is at the top of the repository so that
+# Cloudflare finds it without a root directory being set. See recorder/README.md.
 name = "froyo-recorder"
-main = "src/index.mjs"
+main = "recorder/src/index.mjs"
 compatibility_date = "2026-12-01"
 
 [vars]
