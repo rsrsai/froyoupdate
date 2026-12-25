@@ -1,7 +1,0 @@
-{
-  "placeholder": true,
-  "week": "2026-12-07",
-  "cleanings": [
-    { "machine": "machine-1", "person": "person-1", "cleanedOn": "2026-12-09" }
-  ]
-}

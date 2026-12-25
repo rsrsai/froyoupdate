@@ -4,9 +4,8 @@ Froyo update
 A weekly record of which froyo machine was cleaned and by whom. The data lives
 in this repository as JSON files, so git keeps the history of every change.
 
-> **Some data here is placeholder data.** The machines, dates and timezone are
-> real. The people and the recorded cleanings are made up. Files with
-> `"placeholder": true` still need real values.
+> **The people here are placeholders.** Files with `"placeholder": true` still
+> need real values.
 
 > **This repository is public.** Never commit phone numbers, email addresses or
 > other contact details. Use a real name only if that person agrees to it being public.
@@ -70,13 +69,14 @@ each machine to clean that week. This example is not the real schedule.
 
 ### Cleanings
 
-`data/cleanings/2026-12-14.json`:
+The first recorded cleaning creates the `data/cleanings/` folder. For example,
+`data/cleanings/2026-12-28.json` could hold:
 
 ```json
 {
-  "week": "2026-12-14",
+  "week": "2026-12-28",
   "cleanings": [
-    { "machine": "machine-2", "person": "person-2", "cleanedOn": "2026-12-16" }
+    { "machine": "machine-2", "person": "person-2", "cleanedOn": "2026-12-30" }
   ]
 }
 ```
