@@ -5,8 +5,95 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Froyo cleaning rota</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="assets/style.css">
-<script type="module" src="assets/app.js"></script>
+<!-- The styles and scripts stay in this file on purpose. As separate files, a browser
+     can keep an old copy of one beside a new copy of another, which breaks the page. -->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #241019);
+  --ink: light-dark(#2b1019, #fbeaf0);
+  --soft: light-dark(#6f4a58, #d3aebc);
+  --line: light-dark(#ead7de, #4f2a39);
+  --berry: light-dark(#b3174f, #8f123f);
+  --mango: #ffc94d;
+  --link: light-dark(#a01046, #ff9dbd);
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif; overflow-wrap: anywhere; }
+h1, h2, p { margin: 0; }
+h1, h2 { font-size: 1.5rem; line-height: 1.2; }
+a { color: var(--link); }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.band { padding: clamp(28px, 4vw, 56px) max(16px, calc((100vw - 1080px) / 2)); }
+.band.notice { padding-block: 10px; background: #2b1019; color: #fff; }
+.notice a { color: inherit; }
+
+.this { background: var(--berry); color: #fff; }
+.top { display: flex; justify-content: space-between; align-items: end; gap: 24px; }
+.this h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.05; }
+.this svg { flex: none; width: clamp(80px, 14vw, 150px); margin-bottom: -6px; }
+.weeks { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 20px; }
+.this .weeks button { background: none; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
+.this .weeks button:hover:enabled { background: #fff; color: #2b1019; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+.calendar { border-radius: 16px; overflow: hidden; background: var(--bg); color: var(--ink); }
+.calendar h2 { font-size: 1rem; }
+.any-day { padding: 16px; }
+#calendar-plan { display: flex; flex-wrap: wrap; column-gap: 24px; }
+#waiting { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; margin-top: 12px; }
+#waiting:empty { display: none; }
+#waiting li { display: grid; justify-items: start; align-content: start; padding: 12px 14px; border-radius: 10px; background: var(--mango); color: #2b1019; }
+#waiting .button { min-height: 44px; margin-top: 8px; padding-inline: 16px; background: #2b1019; color: #fff; }
+#waiting .button:hover { background: #4f2a39; }
+#days { display: grid; grid-template-columns: repeat(7, 1fr); border-top: 1px solid var(--line); }
+#days li { min-height: 150px; padding: 12px 10px; border-inline-start: 1px solid var(--line); }
+#days li:first-child { border-inline-start: 0; }
+#days .date { display: block; font-weight: 400; }
+#days .today { box-shadow: inset 0 4px var(--mango); background: light-dark(#fff6df, #3a1c29); }
+.cleaned { display: grid; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: light-dark(#fbe3eb, #5a1f38); }
+.done::before { content: "✓ "; font-weight: 700; }
+.button, button { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 22px; border: 0; border-radius: 24px; background: var(--mango); color: #2b1019; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.button:hover, button:hover { background: #ffd978; }
+.plain { display: inline-block; padding-block: 10px; }
+.next .plain { color: inherit; }
+button:disabled { opacity: .6; cursor: default; }
+
+.next { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; background: var(--mango); color: #2b1019; padding-block: 28px; }
+#ahead-weeks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 0 32px; margin-top: 16px; }
+#ahead-weeks > li { padding-block: 14px; border-top: 1px solid var(--line); }
+h3 { margin: 0; font-size: 1rem; }
+#ahead .undecided { color: var(--soft); }
+#ahead + .band { padding-top: 0; }
+
+table { width: 100%; margin-top: 16px; border-collapse: collapse; }
+th, td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+th { color: var(--soft); font-size: .875rem; }
+.missed td:nth-child(3) { font-weight: 700; }
+td .plain { margin-block: -10px; }
+#history-note { margin-block: 16px; color: var(--soft); }
+
+@media (max-width: 800px) {
+  #days { grid-template-columns: 1fr; }
+  #days li { display: grid; grid-template-columns: 7em 1fr; min-height: 0; border-inline-start: 0; border-top: 1px solid var(--line); }
+  #days li:first-child { border-top: 0; }
+  #days h2 { grid-row: 1 / span 9; }
+  #days .date { display: inline; }
+  #days .today { box-shadow: inset 4px 0 var(--mango); }
+  .cleaned { grid-column: 2; margin: 0 0 6px; }
+}
+
+@media (max-width: 600px) {
+  .this svg { display: none; }
+  .weeks button { padding-inline: 16px; }
+  .next { grid-template-columns: 1fr; gap: 12px; }
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  tr { display: grid; padding-block: 12px; border-bottom: 1px solid var(--line); }
+  td { display: grid; grid-template-columns: 7em 1fr; padding: 3px 0; border: 0; }
+  td::before { content: attr(data-label); color: var(--soft); }
+  td:empty { display: none; }
+}
+</style>
 </head>
 <body>
 <p id="placeholder" class="band notice" hidden>Some of this is placeholder data, such as names or past cleanings, until the files in <a href="https://github.com/rsrsai/froyoupdate/tree/main/data">data/</a> are filled in.</p>
@@ -65,5 +152,320 @@
     </section>
   </div>
 </main>
+<script id="rules">
+// Date, planning and link rules. The data format is described in README.md.
+// Dates are "YYYY-MM-DD" strings, and a week is named by its Monday.
+
+const DAY = 86400000;
+const toMs = (date) => Date.parse(`${date}T00:00:00Z`);
+
+function addDays(date, days) {
+  return new Date(toMs(date) + days * DAY).toISOString().slice(0, 10);
+}
+
+function mondayOf(date) {
+  const weekday = new Date(toMs(date)).getUTCDay(); // 0 is Sunday
+  return addDays(date, -((weekday + 6) % 7));
+}
+
+function todayIn(timeZone, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const get = (type) => parts.find((part) => part.type === type).value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+// Joins what was planned for a week with what was cleaned. Each machine appears
+// once per cleaning; a planned machine with no record has cleaning: null.
+function weekEntries(turns, cleanings) {
+  const planned = turns.flatMap(({ machine, person }) => {
+    const done = cleanings.filter((cleaning) => cleaning.machine === machine);
+    return done.length
+      ? done.map((cleaning) => ({ machine, person: cleaning.person, cleaning }))
+      : [{ machine, person, cleaning: null }];
+  });
+  const extra = cleanings
+    .filter(({ machine }) => !turns.some((turn) => turn.machine === machine))
+    .map((cleaning) => ({ machine: cleaning.machine, person: cleaning.person, cleaning }));
+  return [...planned, ...extra];
+}
+
+// Links to the forms in the recording service. A value that is not known yet is
+// left out, and the form asks for it.
+function recordLink(recorderUrl, { machine, person, cleanedOn }) {
+  const url = new URL("/", recorderUrl);
+  url.searchParams.set("machine", machine);
+  if (person) url.searchParams.set("person", person);
+  if (cleanedOn) url.searchParams.set("cleaned_on", cleanedOn);
+  return url.href;
+}
+
+const peopleLink = (recorderUrl) => new URL("/people", recorderUrl).href;
+
+function planLink(recorderUrl, week) {
+  const url = new URL("/plan", recorderUrl);
+  url.searchParams.set("week", week);
+  return url.href;
+}
+</script>
+<script type="module">
+// The address of the recording service without a path, such as "https://example.com".
+// While it is empty, the links to record a cleaning or plan a week are hidden.
+const RECORDER_URL = "https://froyo-recorder.rsrs100619.workers.dev";
+// The recording service refuses cleanings older than this.
+const RECORD_WITHIN_DAYS = 90;
+const WEEKS_PER_PAGE = 8;
+
+const $ = (id) => document.getElementById(id);
+let state;
+let historyWeeks = WEEKS_PER_PAGE;
+let shownWeek = null; // The week in the calendar, or null for the current week.
+let latestLoad = 0;
+
+async function getJson(path, { optional = false } = {}) {
+  const response = await fetch(path, { cache: "no-cache" });
+  if (optional && response.status === 404) return null;
+  if (!response.ok) throw new Error(`${path} could not be loaded (${response.status}).`);
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(`${path} is not valid JSON.`);
+  }
+}
+
+// A record is null when no file exists, or {error} when it could not be read,
+// so that a failed download is never shown as a missed cleaning.
+async function getRecord(week) {
+  try {
+    const record = await getJson(`data/cleanings/${week}.json`, { optional: true });
+    if (record && !Array.isArray(record.cleanings)) throw new Error("No cleanings list.");
+    return record;
+  } catch (error) {
+    console.error(week, error);
+    return { error: true, cleanings: [] };
+  }
+}
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function formatDate(date, options = { day: "numeric", month: "short" }) {
+  // The year only helps when the date is more than about half a year away.
+  const near = date > addDays(state.today, -180) && date < addDays(state.today, 180);
+  const year = near ? undefined : "numeric";
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { ...options, year, timeZone: "UTC" });
+}
+const weekRange = (week) => `${formatDate(week)} to ${formatDate(addDays(week, 6))}`;
+const machineName = (id) => state.machines.get(id) ?? id;
+const personName = (id) => (id ? state.people.get(id) ?? id : "Nobody assigned yet");
+const turnsFor = (week) => state.schedule.weeks[week] ?? [];
+const longDate = { weekday: "short", day: "numeric", month: "short" };
+
+function link(href, text, className) {
+  return el("a", { className, href, target: "_blank", rel: "noopener", textContent: text });
+}
+
+// These return an empty list when there is no recording service to link to.
+const markLinks = (entry, text, className, cleanedOn) =>
+  RECORDER_URL ? [link(recordLink(RECORDER_URL, { ...entry, cleanedOn }), text, className)] : [];
+const planLinks = (week, text, className) =>
+  RECORDER_URL ? [link(planLink(RECORDER_URL, week), text, className)] : [];
+
+function calendarTitle(week) {
+  const offset = { [addDays(state.week, -7)]: "Last", [state.week]: "This", [addDays(state.week, 7)]: "Next" }[week];
+  return offset ? `${offset} week’s cleaning` : `Week of ${formatDate(week, { day: "numeric", month: "long" })}`;
+}
+
+function markButton(entry, week) {
+  const { today } = state;
+  const canRecord = week <= today && addDays(week, 6) >= addDays(today, -RECORD_WITHIN_DAYS);
+  // For an earlier week the date is not known, so the form asks for it.
+  return canRecord ? markLinks(entry, "Mark as cleaned", "button", week === state.week ? today : undefined) : [];
+}
+
+// A plan is for a whole week, so machines still to clean sit above the days,
+// and each cleaning sits on the day it was done.
+function renderCalendar() {
+  const week = shownWeek ?? state.week;
+  const { today } = state;
+  const record = state.records.get(week);
+  const turns = turnsFor(week);
+  const entries = weekEntries(turns, record?.cleanings ?? []);
+  const waiting = entries.filter(({ cleaning }) => !cleaning);
+
+  $("calendar-title").textContent = calendarTitle(week);
+  $("calendar-range").textContent = weekRange(week);
+  $("current-week").disabled = week === state.week;
+  $("following-week").disabled = week >= lastWeek();
+
+  let heading = "To clean on any day this week";
+  if (week < state.week) heading = "Planned but not recorded";
+  if (week > state.week) heading = "To clean on any day that week";
+  if (record?.error) heading = "The record for this week could not be loaded. Reload the page to try again.";
+  else if (!turns.length) heading = "Nothing planned";
+  else if (!waiting.length) heading = "Every planned machine is cleaned";
+  $("waiting-title").textContent = heading;
+  $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry) =>
+    el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: personName(entry.person) }), ...markButton(entry, week))));
+  $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")),
+    ...(RECORDER_URL ? [link(peopleLink(RECORDER_URL), "Change people", "plain")] : []));
+
+  $("days").replaceChildren(...Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(week, i);
+    const day = el("li", {}, el("h2", {},
+      el("span", { textContent: formatDate(date, { weekday: "short" }) }), " ",
+      el("span", { className: "date", textContent: formatDate(date) })));
+    if (date === today) {
+      day.className = "today";
+      day.setAttribute("aria-current", "date");
+    }
+    day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, person }) =>
+      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${personName(person)}` }))));
+    return day;
+  }));
+}
+
+const lastWeek = () => [addDays(state.week, 7), ...Object.keys(state.schedule.weeks)].sort().at(-1);
+
+async function showWeek(week) {
+  shownWeek = week === state.week ? null : week;
+  if (week < state.week && !state.records.has(week)) {
+    const record = await getRecord(week);
+    state.records.set(week, record);
+    if (shownWeek !== week) return; // Another week was chosen while this one loaded.
+  }
+  renderCalendar();
+}
+
+function turnList(turns) {
+  if (!turns.length) return el("p", { className: "undecided", textContent: "Not decided yet" });
+  return el("ul", { className: "turns" }, ...turns.map(({ machine, person }) =>
+    el("li", {}, el("strong", { textContent: machineName(machine) }), ` ${personName(person)}`)));
+}
+
+function renderNextWeek() {
+  const next = addDays(state.week, 7);
+  const turns = turnsFor(next);
+  $("next-range").textContent = weekRange(next);
+  $("next-turns").replaceChildren(turnList(turns), ...planLinks(next, turns.length ? "Change next week’s plan" : "Plan next week", "plain"));
+}
+
+function renderAhead() {
+  const next = addDays(state.week, 7);
+  const weeks = Object.keys(state.schedule.weeks).filter((week) => week > next).sort();
+  $("ahead").hidden = !weeks.length;
+  $("ahead-weeks").replaceChildren(...weeks.map((week) =>
+    el("li", {}, el("h3", { textContent: weekRange(week) }), turnList(turnsFor(week)), ...planLinks(week, `${turnsFor(week).length ? "Change plan" : "Plan"} for ${formatDate(week)}`, "plain"))));
+}
+
+function historyRows(week) {
+  const record = state.records.get(week);
+  const row = (...cells) => {
+    const labels = ["Week", "Machine", "Cleaned by", "Cleaned on"];
+    return el("tr", {}, ...cells.map((cell, i) => {
+      const td = el("td", {}, cell);
+      td.dataset.label = labels[i];
+      return td;
+    }));
+  };
+  if (record?.error) return [row(weekRange(week), "Record could not be loaded", "", "")];
+
+  const canRecord = addDays(week, 6) >= addDays(state.today, -RECORD_WITHIN_DAYS);
+  return weekEntries(turnsFor(week), record?.cleanings ?? []).map((entry) => {
+    const { machine, person, cleaning } = entry;
+    if (cleaning) return row(weekRange(week), machineName(machine), personName(person), formatDate(cleaning.cleanedOn, longDate));
+    const missed = row(
+      weekRange(week),
+      machineName(machine),
+      person ? `Not recorded (planned: ${personName(person)})` : "Not recorded",
+      (canRecord && markLinks(entry, "Record it", "plain")[0]) || "",
+    );
+    missed.className = "missed";
+    return missed;
+  });
+}
+
+function renderHistory() {
+  const rows = [];
+  for (let i = 1; i <= historyWeeks; i++) rows.push(...historyRows(addDays(state.week, -7 * i)));
+  $("history-rows").replaceChildren(...rows);
+  $("history-table").hidden = rows.length === 0;
+  $("history-note").textContent =
+    `${rows.length ? "Showing" : "No cleanings found in"} the last ${historyWeeks} weeks.`;
+}
+
+function render() {
+  renderCalendar();
+  renderNextWeek();
+  renderAhead();
+  renderHistory();
+  $("placeholder").hidden = !state.placeholder && ![...state.records.values()].some((record) => record?.placeholder);
+}
+
+async function loadRecords(weeks) {
+  return Promise.all(weeks.map(async (week) => [week, await getRecord(week)]));
+}
+
+const pastWeeks = (week, from, to) =>
+  Array.from({ length: to - from }, (_, i) => addDays(week, -7 * (from + i)));
+
+async function load() {
+  const thisLoad = ++latestLoad;
+  try {
+    const [machines, people, schedule] = await Promise.all([
+      getJson("data/machines.json"), getJson("data/people.json"), getJson("data/schedule.json"),
+    ]);
+    const today = todayIn(schedule.timezone);
+    const week = mondayOf(today);
+    const weeks = pastWeeks(week, 0, historyWeeks + 1);
+    if (shownWeek && shownWeek < weeks.at(-1)) weeks.push(shownWeek);
+    const records = await loadRecords(weeks);
+    if (thisLoad !== latestLoad) return;
+    state = {
+      today,
+      week,
+      schedule,
+      machines: new Map(machines.machines.map(({ id, name }) => [id, name])),
+      people: new Map(people.people.map(({ id, name }) => [id, name])),
+      records: new Map(records),
+      placeholder: machines.placeholder || people.placeholder || schedule.placeholder,
+    };
+    render();
+    $("error").hidden = true;
+    $("content").hidden = false;
+  } catch (error) {
+    if (thisLoad !== latestLoad) return;
+    console.error(error);
+    $("error").textContent = `The cleaning data could not be loaded. ${error.message}`;
+    $("error").hidden = false;
+  }
+  $("loading").hidden = true;
+}
+
+$("previous-week").addEventListener("click", () => showWeek(addDays(shownWeek ?? state.week, -7)));
+$("current-week").addEventListener("click", () => showWeek(state.week));
+$("following-week").addEventListener("click", () => showWeek(addDays(shownWeek ?? state.week, 7)));
+
+$("older").addEventListener("click", async () => {
+  $("older").disabled = true;
+  const { week } = state;
+  const added = await loadRecords(pastWeeks(week, historyWeeks + 1, historyWeeks + WEEKS_PER_PAGE + 1));
+  historyWeeks += WEEKS_PER_PAGE;
+  for (const [key, record] of added) state.records.set(key, record);
+  render();
+  $("older").disabled = false;
+});
+
+// Someone may leave the page open for days, so read the data again on return.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) load();
+});
+
+load();
+</script>
 </body>
 </html>

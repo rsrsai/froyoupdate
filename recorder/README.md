@@ -38,7 +38,7 @@ is done in the browser, once this folder and the data files are on `main`.
 4. **Try it.** Open the service's address, such as
    `https://froyo-recorder.<you>.workers.dev`. It should show the form. Before the
    secrets are added, it says "Not set up yet".
-5. **Connect the page.** Set `RECORDER_URL`, near the top of `assets/app.js`, to that
+5. **Connect the page.** Set `RECORDER_URL`, in the script near the end of `index.html`, to that
    address, without a slash at the end. The page then shows its **Mark as cleaned**
    and planning links.
 
