@@ -86,7 +86,8 @@ export function validateCleaning(form, { machines, people, today }, { unchangedD
   return { machine: machine.id, people: [...new Set(form.people)], cleanedOn: form.cleanedOn };
 }
 
-function cleaningsIn(file) {
+/** The cleanings in a week's file, which may be missing or hold only a placeholder. */
+export function cleaningsIn(file) {
   return file && file.placeholder !== true ? file.cleanings : [];
 }
 

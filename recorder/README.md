@@ -85,7 +85,9 @@ Cloudflare as a secret and is never sent to the browser.
 <address>/edit?week=2026-12-28&machine=machine-1
 ```
 
-The edit form needs both parameters. The others are optional and only prefill the form.
+Every page has tabs for the four forms and the main page. `/edit` without parameters
+lists the saved cleanings to choose from. The other parameters are optional and only
+prefill the form.
 Repeat `person` to tick several people.
 
 ## Tests

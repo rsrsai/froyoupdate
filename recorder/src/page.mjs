@@ -5,6 +5,15 @@ import { addDays, canPlan, oldestCleaning, plannableWeeks, peopleOf, weekOf } fr
 /** The public cleaning page, which links to these forms. */
 const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
 
+/** What the service can do, shown as tabs on every page. */
+const TABS = [
+  ["/", "Record"],
+  ["/plan", "Plan"],
+  ["/edit", "Edit"],
+  ["/people", "People"],
+  [CLEANING_PAGE, "Main page"],
+];
+
 const STYLE = `
 :root { color-scheme: light dark; --bg: light-dark(#fff, #241019); --ink: light-dark(#2b1019, #fbeaf0); --soft: light-dark(#6f4a58, #d3aebc); }
 * { box-sizing: border-box; }
@@ -17,6 +26,13 @@ button { min-height: 48px; border: 0; border-radius: 24px; background: #ffc94d; 
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 a { color: inherit; }
 nav { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.tabs { flex-wrap: wrap; justify-content: flex-start; gap: 0 .25rem; margin: -1rem 0 1.5rem; border-bottom: 1px solid var(--soft); }
+.tabs a { display: flex; align-items: center; min-height: 48px; padding: 0 8px; border-bottom: 4px solid transparent; text-decoration: none; }
+.tabs a:hover { text-decoration: underline; }
+.tabs a[aria-current] { border-color: #b3174f; border-color: light-dark(#b3174f, #ffc94d); font-weight: 700; }
+.records { display: grid; gap: .5rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.records a { display: block; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 10px; }
+h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
 fieldset { margin: 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .5rem; }
@@ -38,13 +54,22 @@ function escape(value) {
   return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function respond(status, title, body) {
+function tabBar(current) {
+  const links = TABS.map(
+    ([address, name]) => `<a href="${address}"${address === current ? ' aria-current="page"' : ""}>${name}</a>`,
+  );
+  return `<nav class="tabs" aria-label="Forms">${links.join("")}</nav>`;
+}
+
+/** The tab is the address of the form that the page belongs to, or null if it belongs to none. */
+function respond(tab, status, title, body) {
   const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>
 <style>${STYLE}</style>
+${tabBar(tab)}
 <h1>${escape(title)}</h1>
 ${body}
 <p class="back"><a href="${CLEANING_PAGE}">Back to the cleaning page</a></p>
@@ -108,6 +133,7 @@ function cleaningFields({ machines, people, today }, values, oldest) {
 
 export function formPage(lists, values, { problem, status = 200 } = {}) {
   return respond(
+    "/",
     status,
     "Record a cleaning",
     `${problemNote(problem)}
@@ -119,10 +145,31 @@ ${codeField("cleaner", "Code")}
   );
 }
 
+/** Weeks are { week, cleanings }, newest first. Older is the Monday to continue before, if there are more. */
+export function editListPage({ machines, people }, weeks, older) {
+  const machineName = (id) => machines.find((m) => m.id === id)?.name ?? id;
+  const sections = weeks.map(({ week, cleanings }) => {
+    const items = cleanings.map((c) => {
+      const address = `/edit?${new URLSearchParams({ week, machine: c.machine })}`;
+      const text = `${machineName(c.machine)}, cleaned by ${names(people, peopleOf(c))} on ${c.cleanedOn}`;
+      return `<li><a href="${escape(address)}">${escape(text)}</a></li>`;
+    });
+    return `<h2>${escape(weekRange(week))}</h2>\n<ul class="records">${items.join("")}</ul>`;
+  });
+  return respond(
+    "/edit",
+    200,
+    "Edit a cleaning",
+    `${sections.length ? `<p>Choose a cleaning to correct or remove. You need the planner code to save.</p>\n${sections.join("\n")}` : "<p>There are no saved cleanings here.</p>"}
+${older ? `<p><a href="/edit?before=${escape(older)}">Older cleanings</a></p>` : ""}`,
+  );
+}
+
 /** The original is the saved cleaning that is being corrected, and values is what the form shows. */
 export function editPage(lists, original, values, { problem, status = 200 } = {}) {
   const oldest = [oldestCleaning(lists.today), original.cleanedOn].sort()[0];
   return respond(
+    "/edit",
     status,
     "Edit a cleaning",
     `${problemNote(problem)}
@@ -137,9 +184,10 @@ ${codeField("planner", "Planner code")}
   );
 }
 
-export function savedPage({ machines, people }, entry, title = "Saved") {
+export function savedPage({ machines, people }, entry, { tab, title = "Saved" }) {
   const machine = machines.find((m) => m.id === entry.machine)?.name ?? entry.machine;
   return respond(
+    tab,
     200,
     title,
     `<p>${escape(machine)} was cleaned by ${escape(names(people, peopleOf(entry)))} on ${escape(entry.cleanedOn)}.${title === "Removed" ? " This record is no longer on the list." : ""}</p>
@@ -147,8 +195,8 @@ export function savedPage({ machines, people }, entry, title = "Saved") {
   );
 }
 
-export function messagePage(status, title, message) {
-  return respond(status, title, `<p>${escape(message)}</p>`);
+export function messagePage(tab, status, title, message) {
+  return respond(tab, status, title, `<p>${escape(message)}</p>`);
 }
 
 function weekLink(week, today, text) {
@@ -181,6 +229,7 @@ export function planPage({ machines, people, today, weeks }, week, turns, { prob
 <fieldset class="who"><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
   });
   return respond(
+    "/plan",
     status,
     `Plan ${weekRange(week)}`,
     `${weekPicker(week, today, weeks)}
@@ -203,6 +252,7 @@ export function planSavedPage({ machines, people, today }, week, turns) {
     return `<li>${escape(machine)}: ${escape(names(people, peopleOf(turn)) || "nobody decided yet")}</li>`;
   });
   return respond(
+    "/plan",
     200,
     "Plan saved",
     `<p>For ${escape(weekRange(week))}:</p>
@@ -219,6 +269,7 @@ export function peoplePage({ people }, names, added, { problem, status = 200 } =
     .filter((p) => !p.hidden)
     .map((p) => `<label>${escape(p.name)} ${field(`name:${p.id}`, names[p.id] ?? p.name)}</label>`);
   return respond(
+    "/people",
     status,
     "People who clean",
     `${problemNote(problem)}
@@ -236,6 +287,7 @@ ${codeField("planner", "Planner code")}
 export function peopleSavedPage(people) {
   const items = people.filter((p) => !p.hidden).map((p) => `<li>${escape(p.name)}</li>`);
   return respond(
+    "/people",
     200,
     "People saved",
     `${items.length ? `<ul>${items.join("")}</ul>` : "<p>Nobody is on the list.</p>"}
