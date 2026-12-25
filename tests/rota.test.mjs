@@ -33,16 +33,16 @@ test("there is no plan before the start or with an empty list", () => {
   assert.equal(planFor("2026-12-21", { ...rotation, personOrder: [] }), null);
 });
 
-test("the record link encodes its values", () => {
-  const url = new URL(recordLink("https://github.com/o/r", {
-    machine: "m3", machineName: "Left & right", person: "p3", cleanedOn: "2026-12-22",
-  }));
-  assert.equal(url.searchParams.get("title"), "Cleaned: Left & right");
-  assert.equal(url.searchParams.get("person"), "p3");
-  assert.equal(url.searchParams.get("cleaned_on"), "2026-12-22");
+test("the record link carries the machine, person and date", () => {
+  assert.equal(
+    recordLink("https://example.com/record", { machine: "m3", person: "p&3", cleanedOn: "2026-12-22" }),
+    "https://example.com/record?machine=m3&person=p%263&cleaned_on=2026-12-22",
+  );
 });
 
 test("an unknown date is left out of the record link", () => {
-  const url = new URL(recordLink("https://github.com/o/r", { machine: "m3", machineName: "M", person: "p3" }));
-  assert.equal(url.searchParams.has("cleaned_on"), false);
+  assert.equal(
+    recordLink("https://example.com/record", { machine: "m3", person: "p3" }),
+    "https://example.com/record?machine=m3&person=p3",
+  );
 });

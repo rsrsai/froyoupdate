@@ -1,6 +1,8 @@
 import { addDays, mondayOf, planFor, recordLink, todayIn } from "./rota.js";
 
-const REPO = "https://github.com/rsrsai/froyoupdate";
+// The full address of the recording form, such as "https://example.com/record".
+// While it is empty, the "Mark as cleaned" and "Record it" links are hidden.
+const RECORDER_URL = "";
 const WEEKS_PER_PAGE = 8;
 
 const $ = (id) => document.getElementById(id);
@@ -49,7 +51,7 @@ const personName = (id) => state.people.get(id) ?? id;
 function markLink(plan, text, cleanedOn) {
   return el("a", {
     className: "mark",
-    href: recordLink(REPO, { ...plan, machineName: machineName(plan.machine), cleanedOn }),
+    href: recordLink(RECORDER_URL, { ...plan, cleanedOn }),
     target: "_blank",
     rel: "noopener",
     textContent: text,
@@ -76,11 +78,13 @@ function renderThisWeek() {
   } else {
     status.push(...cleanings.map((cleaning) => el("p", { className: "done", textContent: cleaningLine(cleaning) })));
     if (plan && !planDone) {
-      status.push(
-        el("p", { className: "todo", textContent: "Not marked as cleaned yet" }),
-        markLink(plan, "Mark as cleaned", state.today),
-        el("p", { className: "hint", textContent: "Opens a form on GitHub. The page can take a few minutes to update." }),
-      );
+      status.push(el("p", { textContent: "Not marked as cleaned yet" }));
+      if (RECORDER_URL) {
+        status.push(
+          markLink(plan, "Mark as cleaned", state.today),
+          el("p", { className: "hint", textContent: "The page can take a few minutes to update." }),
+        );
+      }
     }
   }
   $("this-status").replaceChildren(...status);
@@ -114,7 +118,7 @@ function historyRows(week) {
       weekRange(week),
       machineName(plan.machine),
       `Not recorded (${personName(plan.person)}’s turn)`,
-      markLink(plan, "Record it"),
+      RECORDER_URL ? markLink(plan, "Record it") : "",
     );
     missed.className = "missed";
     rows.push(missed);

@@ -31,18 +31,12 @@ export function planFor(week, { startWeek, machineOrder, personOrder }) {
   };
 }
 
-// Fills in the form in .github/ISSUE_TEMPLATE/record-cleaning.yml.
-export function recordLink(repo, { machine, machineName, person, cleanedOn }) {
-  const params = {
-    template: "record-cleaning.yml",
-    title: `Cleaned: ${machineName}`,
-    machine,
-    person,
-    cleaned_on: cleanedOn,
-  };
-  const query = Object.entries(params)
-    .filter(([, value]) => value)
-    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
-    .join("&");
-  return `${repo}/issues/new?${query}`;
+// Opens the recording form with the known values filled in. The form asks for
+// the date when cleanedOn is left out.
+export function recordLink(recorderUrl, { machine, person, cleanedOn }) {
+  const url = new URL(recorderUrl);
+  url.searchParams.set("machine", machine);
+  url.searchParams.set("person", person);
+  if (cleanedOn) url.searchParams.set("cleaned_on", cleanedOn);
+  return url.href;
 }
