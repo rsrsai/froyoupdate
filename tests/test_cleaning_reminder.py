@@ -33,6 +33,13 @@ class ReminderTest(unittest.TestCase):
         self.assertIn("Person 1 cleans Machine 1 and Machine 3.", messages[0]["body"])
         self.assertIn("Person 2 cleans Machine 2.", messages[1]["body"])
 
+    def test_shared_machine(self):
+        messages = self.reminders({"machine": "m1", "people": ["p1", "p2"]}, {"machine": "m2", "people": ["p1"]})
+        self.assertEqual([m["to"] for m in messages], ["p1", "p2"])
+        self.assertIn("Person 1 cleans Machine 1 and Machine 2.\n\nMachine 1 is shared with Person 2.\n\nThe week",
+                      messages[0]["body"])
+        self.assertIn("Person 2 cleans Machine 1.\n\nMachine 1 is shared with Person 1.\n", messages[1]["body"])
+
     def test_machine_without_a_person_goes_to_the_organizer(self):
         messages = self.reminders({"machine": "m1", "person": "p1"}, {"machine": "m2"})
         self.assertEqual([m["to"] for m in messages], ["p1", "organizer"])

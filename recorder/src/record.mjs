@@ -50,40 +50,83 @@ export function oldestCleaning(today) {
   return addDays(today, -OLDEST_CLEANING_DAYS);
 }
 
-/** Checks a submitted form and returns the record to save. */
-export function validate(form, { machines, people, today }) {
-  const machine = machines.find((m) => m.id === form.machine);
-  if (!machine) throw new Rejection("Choose a machine from the list.");
-  // Typed initials win, because the link from the cleaning page already chooses someone.
-  const person = form.newPerson
-    ? { name: checkName(form.newPerson) }
-    : people.find((p) => p.id === form.person);
-  if (!person) throw new Rejection("Choose who cleaned it, or type their initials.");
-  if (!isRealDate(form.cleanedOn)) throw new Rejection("Enter the date it was cleaned.");
-  if (form.cleanedOn > today) throw new Rejection("The date is in the future.");
-  if (form.cleanedOn < oldestCleaning(today)) {
-    throw new Rejection(`The date is more than ${OLDEST_CLEANING_DAYS} days ago. Check the year.`);
-  }
-  return { machine, person, cleanedOn: form.cleanedOn, week: weekOf(form.cleanedOn) };
+/** The ids of the people on a planned or recorded entry. Older entries hold a single "person". */
+export function peopleOf(entry) {
+  return entry.people ?? (entry.person ? [entry.person] : []);
+}
+
+function sameEntry(a, b) {
+  const key = (e) => JSON.stringify([e.machine, e.cleanedOn, [...peopleOf(e)].sort()]);
+  return key(a) === key(b);
+}
+
+/** One entry on one line, as in the files that people edit by hand. */
+function inline(entry) {
+  const text = (value) => (Array.isArray(value) ? `[${value.map(text).join(", ")}]` : JSON.stringify(value));
+  return `{ ${Object.entries(entry).map(([key, value]) => `${JSON.stringify(key)}: ${text(value)}`).join(", ")} }`;
 }
 
 /**
- * The new contents of a week's file, or null if this exact cleaning is already in it.
- * A placeholder week is replaced. A record is never overwritten.
+ * Checks a submitted cleaning. The result still lacks anyone whose initials were typed, since
+ * they may not have an id yet. A correction that keeps its date may be of any age.
  */
-export function addToWeek(existing, { machine, person, cleanedOn, week }) {
-  const cleanings = existing && existing.placeholder !== true ? existing.cleanings : [];
-  const earlier = cleanings.find((c) => c.machine === machine.id);
-  if (earlier) {
-    if (earlier.person === person.id && earlier.cleanedOn === cleanedOn) return null;
-    throw new Rejection(
-      `${machine.name} already has a different record for the week of ${week}. Ask whoever runs the page to correct it.`,
-    );
+export function validateCleaning(form, { machines, people, today }, { unchangedDate } = {}) {
+  const machine = machines.find((m) => m.id === form.machine);
+  if (!machine) throw new Rejection("Choose a machine from the list.");
+  if (form.people.some((id) => !people.some((p) => p.id === id))) {
+    throw new Rejection("Choose people from the list.");
   }
-  const lines = [...cleanings, { machine: machine.id, person: person.id, cleanedOn }].map(
-    (c) => `    { "machine": ${JSON.stringify(c.machine)}, "person": ${JSON.stringify(c.person)}, "cleanedOn": ${JSON.stringify(c.cleanedOn)} }`,
-  );
-  return `{\n  "week": ${JSON.stringify(week)},\n  "cleanings": [\n${lines.join(",\n")}\n  ]\n}\n`;
+  if (form.newPerson) checkName(form.newPerson);
+  else if (!form.people.length) throw new Rejection("Choose who cleaned it, or type their initials.");
+  if (!isRealDate(form.cleanedOn)) throw new Rejection("Enter the date it was cleaned.");
+  if (form.cleanedOn > today) throw new Rejection("The date is in the future.");
+  if (form.cleanedOn < oldestCleaning(today) && form.cleanedOn !== unchangedDate) {
+    throw new Rejection(`The date is more than ${OLDEST_CLEANING_DAYS} days ago. Check the year.`);
+  }
+  return { machine: machine.id, people: [...new Set(form.people)], cleanedOn: form.cleanedOn };
+}
+
+function cleaningsIn(file) {
+  return file && file.placeholder !== true ? file.cleanings : [];
+}
+
+function weekText(week, cleanings) {
+  const lines = cleanings.map((c) => `    ${inline(c)}`);
+  const list = lines.length ? `[\n${lines.join(",\n")}\n  ]` : "[]";
+  return `{\n  "week": ${JSON.stringify(week)},\n  "cleanings": ${list}\n}\n`;
+}
+
+export function findCleaning(file, machine) {
+  return cleaningsIn(file).find((c) => c.machine === machine);
+}
+
+/**
+ * The new contents of a week's file with a cleaning added, or null if exactly that one is in it.
+ * A placeholder week is replaced. Another cleaning of the same machine is never overwritten.
+ */
+export function addToWeek(file, entry) {
+  const earlier = findCleaning(file, entry.machine);
+  if (earlier && sameEntry(earlier, entry)) return null;
+  const week = weekOf(entry.cleanedOn);
+  if (earlier) {
+    throw new Rejection(`That machine already has a different record for the week of ${week}. Edit that one instead.`);
+  }
+  return weekText(week, [...cleaningsIn(file), entry]);
+}
+
+/**
+ * The new contents of a week's file with one cleaning replaced, or removed if there is no
+ * replacement. Refused if the cleaning is no longer what the person was looking at.
+ */
+export function changeInWeek(file, week, original, replacement) {
+  const cleanings = cleaningsIn(file);
+  const index = cleanings.findIndex((c) => sameEntry(c, original));
+  if (index < 0) throw new Rejection("This record was changed in the meantime. Open it again from the cleaning page.");
+  if (replacement && sameEntry(original, replacement)) return null;
+  if (replacement && cleanings.some((c, i) => i !== index && c.machine === replacement.machine)) {
+    throw new Rejection("That machine already has a different record for that week. Edit that one instead.");
+  }
+  return weekText(week, cleanings.toSpliced(index, 1, ...(replacement ? [replacement] : [])));
 }
 
 /** Whether a week, named by its Monday, can be planned: this week or up to a year ahead. */
@@ -91,35 +134,25 @@ export function canPlan(week, today) {
   return week >= weekOf(today) && week <= addDays(weekOf(today), FURTHEST_PLAN_DAYS);
 }
 
-/**
- * Checks a submitted plan. Choices map each machine id to "" (not this week),
- * "undecided" (planned, nobody chosen yet) or "person:<id>".
- */
-export function validatePlan(week, choices, { machines, people, today }) {
+/** Checks a submitted plan: for each machine to clean, the ids of the people, or none if undecided. */
+export function validatePlan(week, turns, { machines, people, today }) {
   if (!isRealDate(week) || weekOf(week) !== week || !canPlan(week, today)) {
     throw new Rejection("That week can't be planned. Choose this week or a later one.");
   }
-  const turns = [];
-  for (const machine of machines) {
-    const choice = choices[machine.id];
-    if (choice === "") continue;
-    if (choice === "undecided") {
-      turns.push({ machine: machine.id });
-      continue;
+  return turns.map((turn) => {
+    if (!machines.some((m) => m.id === turn.machine)) throw new Rejection("Choose machines from the list.");
+    if (turn.people.some((id) => !people.some((p) => p.id === id))) {
+      throw new Rejection("Choose people from the list.");
     }
-    const person = people.find((p) => `person:${p.id}` === choice);
-    if (!person) throw new Rejection(`Choose an answer for ${machine.name}.`);
-    turns.push({ machine: machine.id, person: person.id });
-  }
-  return turns;
+    return { machine: turn.machine, ...(turn.people.length && { people: [...new Set(turn.people)] }) };
+  });
 }
 
 /** The new contents of data/schedule.json with one week replaced, or null if nothing changes. */
 export function replaceWeek(schedule, week, turns) {
-  if (JSON.stringify(schedule.weeks?.[week]) === JSON.stringify(turns)) return null;
+  const current = schedule.weeks?.[week];
+  if (current?.length === turns.length && current.every((turn, i) => sameEntry(turn, turns[i]))) return null;
   const weeks = Object.entries({ ...schedule.weeks, [week]: turns }).sort(([a], [b]) => (a < b ? -1 : 1));
-  const inline = (turn) =>
-    `{ ${Object.entries(turn).map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(", ")} }`;
   const weekLines = weeks.map(([key, list]) => {
     const body = list.length ? `[\n${list.map((turn) => `      ${inline(turn)}`).join(",\n")}\n    ]` : "[]";
     return `    ${JSON.stringify(key)}: ${body}`;

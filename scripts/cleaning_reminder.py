@@ -24,6 +24,11 @@ def join(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def people_of(entry):
+    """The ids of the people on a planned entry. Older entries hold a single "person"."""
+    return entry.get("people") or ([entry["person"]] if entry.get("person") else [])
+
+
 def build_reminders(data_dir, today=None):
     """Return one message per person cleaning next week.
 
@@ -45,15 +50,23 @@ def build_reminders(data_dir, today=None):
     turns, unassigned = {}, []
     for entry in schedule["weeks"].get(week.isoformat(), []):
         machine = name_of(machines["machines"], entry["machine"])
-        if entry.get("person"):
-            turns.setdefault(entry["person"], []).append(machine)
-        else:
+        cleaners = people_of(entry)
+        for person in cleaners:
+            turns.setdefault(person, []).append((machine, [p for p in cleaners if p != person]))
+        if not cleaners:
             unassigned.append(machine)
 
     dates = f"The week runs from Monday {week} to Sunday {week + timedelta(days=6)}.\n"
     messages = []
-    for person, cleans in turns.items():
-        body = f"Next week {name_of(people['people'], person)} cleans {join(cleans)}.\n\n{dates}"
+    for person, tasks in turns.items():
+        cleans = [machine for machine, _ in tasks]
+        body = f"Next week {name_of(people['people'], person)} cleans {join(cleans)}.\n\n"
+        for machine, others in tasks:
+            if others:
+                body += f"{machine} is shared with {join([name_of(people['people'], p) for p in others])}.\n"
+        if any(others for _, others in tasks):
+            body += "\n"
+        body += dates
         if people.get("placeholder"):
             body += "\nThe list of people is still placeholder data.\n"
         messages.append({"to": person, "body": body,

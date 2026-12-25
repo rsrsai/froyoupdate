@@ -1,11 +1,13 @@
-// Three forms that save to git, for people without a GitHub account:
+// Four forms that save to git, for people without a GitHub account:
 //   /      records a cleaning, with the code that the cleaners share
+//   /edit  corrects or removes a recorded cleaning, with the planner's code
 //   /plan  sets which machines are cleaned in a week and by whom, with the planner's code
 //   /people  changes the names of the people who clean, with the planner's code
 // The codes are the only access check. They are checked before anything is written.
 
 import { readFile, writeFile } from "./github.mjs";
 import {
+  editPage,
   formPage,
   messagePage,
   peoplePage,
@@ -18,11 +20,14 @@ import { changePeople, findByName } from "./people.mjs";
 import {
   addToWeek,
   canPlan,
+  changeInWeek,
   dateIn,
+  findCleaning,
   isRealDate,
+  peopleOf,
   Rejection,
   replaceWeek,
-  validate,
+  validateCleaning,
   validatePlan,
   weekOf,
 } from "./record.mjs";
@@ -96,84 +101,152 @@ async function savePeople(env, changes) {
   return people;
 }
 
+const weekFile = (week) => `data/cleanings/${week}.json`;
+
+function readCleaning(data) {
+  const field = fieldReader(data);
+  return {
+    machine: field("machine"),
+    people: data.getAll("person").map(String),
+    cleanedOn: field("cleaned_on"),
+    newPerson: field("new_person"),
+  };
+}
+
+/**
+ * Adds the person whose initials were typed to a cleaning. They get a place on the list of
+ * people only after the check shows that the cleaning itself can be saved.
+ */
+async function withNewPerson(env, lists, entry, newPerson, check) {
+  if (!newPerson) return { entry, people: lists.people };
+  const include = (person) => ({ ...entry, people: [...new Set([...entry.people, person.id])] });
+  await check(include(findByName(lists.people, newPerson) ?? { id: "new" }));
+  const people = await savePeople(env, { added: [newPerson] });
+  return { entry: include(findByName(people, newPerson)), people };
+}
+
 async function cleaningForm(request, env, url) {
+  const lists = await loadLists(env);
   if (request.method === "GET") {
     const cleanedOn = url.searchParams.get("cleaned_on") ?? "";
-    return formPage(await loadLists(env), {
+    return formPage(lists, {
       machine: url.searchParams.get("machine") ?? "",
-      person: url.searchParams.get("person") ?? "",
+      people: url.searchParams.getAll("person"),
       cleanedOn: isRealDate(cleanedOn) ? cleanedOn : "",
       newPerson: "",
     });
   }
 
-  const field = fieldReader(await request.formData());
-  const form = {
-    machine: field("machine"),
-    person: field("person"),
-    cleanedOn: field("cleaned_on"),
-    newPerson: field("new_person"),
-  };
-  const lists = await loadLists(env);
+  const data = await request.formData();
+  const form = readCleaning(data);
   return submit({
-    code: field("code"),
+    code: fieldReader(data)("code"),
     expected: env.RECORD_CODE,
     again: (problem) => formPage(lists, form, problem),
     attempt: async () => {
-      const record = validate(form, lists);
-      const path = `data/cleanings/${record.week}.json`;
-      if (form.newPerson) {
-        // Look the person up first, and check that the cleaning can be saved before adding them.
-        record.person = findByName(lists.people, form.newPerson) ?? record.person;
-        addToWeek((await readFile(env, path))?.json, record);
-        const people = await savePeople(env, { added: [form.newPerson] });
-        record.person = findByName(people, form.newPerson);
-      }
-      await save(
-        env,
-        path,
-        `Record cleaning of ${record.machine.id} by ${record.person.id} on ${record.cleanedOn}`,
-        (existing) => addToWeek(existing, record),
+      const checked = validateCleaning(form, lists);
+      const path = weekFile(weekOf(checked.cleanedOn));
+      const { entry, people } = await withNewPerson(env, lists, checked, form.newPerson, async (trial) =>
+        addToWeek((await readFile(env, path))?.json, trial),
       );
-      return savedPage(record);
+      const message = `Record cleaning of ${entry.machine} by ${entry.people.join(", ")} on ${entry.cleanedOn}`;
+      await save(env, path, message, (file) => addToWeek(file, entry));
+      return savedPage({ ...lists, people }, entry);
+    },
+  });
+}
+
+function readOriginal(text) {
+  try {
+    const { machine, person, people, cleanedOn } = JSON.parse(text);
+    const original = { machine, people: peopleOf({ person, people }), cleanedOn };
+    if (typeof machine === "string" && Array.isArray(original.people) && isRealDate(cleanedOn)) return original;
+  } catch {
+    // Falls through: only a form that was tampered with gets here.
+  }
+  return null;
+}
+
+async function editForm(request, env, url) {
+  const lists = await loadLists(env);
+  if (request.method === "GET") {
+    const week = url.searchParams.get("week") ?? "";
+    const file = isRealDate(week) ? await readFile(env, weekFile(weekOf(week))) : null;
+    const original = findCleaning(file?.json, url.searchParams.get("machine"));
+    if (!original) {
+      return messagePage(404, "No such record", "There is no saved cleaning of that machine in that week.");
+    }
+    const people = peopleOf(original);
+    return editPage(lists, original, { ...original, people, newPerson: "" });
+  }
+
+  const data = await request.formData();
+  const field = fieldReader(data);
+  const form = readCleaning(data);
+  const original = readOriginal(field("original"));
+  if (!original) return messagePage(400, "Can't edit that", "Open the record again from the cleaning page.");
+  const week = weekOf(original.cleanedOn);
+  const about = `cleaning of ${original.machine} on ${original.cleanedOn}`;
+  return submit({
+    code: field("code"),
+    expected: env.PLAN_CODE,
+    again: (problem) => editPage(lists, original, form, problem),
+    attempt: async () => {
+      if (field("action") === "remove") {
+        await save(env, weekFile(week), `Remove ${about}`, (file) => changeInWeek(file, week, original, null));
+        return savedPage(lists, original, "Removed");
+      }
+      const checked = validateCleaning(form, lists, { unchangedDate: original.cleanedOn });
+      const newWeek = weekOf(checked.cleanedOn);
+      const check = async (trial) => {
+        const file = (await readFile(env, weekFile(week)))?.json;
+        changeInWeek(file, week, original, newWeek === week ? trial : null);
+        if (newWeek !== week) addToWeek((await readFile(env, weekFile(newWeek)))?.json, trial);
+      };
+      // Checked first, so that a move to another week doesn't stop halfway.
+      await check(checked);
+      const { entry, people } = await withNewPerson(env, lists, checked, form.newPerson, check);
+      if (newWeek === week) {
+        await save(env, weekFile(week), `Correct ${about}`, (file) => changeInWeek(file, week, original, entry));
+      } else {
+        // The new week goes first: if the second step fails, the cleaning shows twice but isn't lost.
+        await save(env, weekFile(newWeek), `Move ${about} to ${entry.cleanedOn}`, (file) => addToWeek(file, entry));
+        await save(env, weekFile(week), `Remove moved ${about}`, (file) => changeInWeek(file, week, original, null));
+      }
+      return savedPage({ ...lists, people }, entry);
     },
   });
 }
 
 async function planForm(request, env, url) {
+  const lists = await loadLists(env);
   if (request.method === "GET") {
-    const lists = await loadLists(env);
     const asked = url.searchParams.get("week") ?? "";
     const week = isRealDate(asked) ? weekOf(asked) : weekOf(lists.today);
     if (!canPlan(week, lists.today)) {
       return messagePage(400, "Can't plan that week", "Only this week and the year ahead can be planned.");
     }
-    const planned = lists.weeks[week] ?? [];
-    const choices = Object.fromEntries(
-      lists.machines.map(({ id }) => {
-        const turn = planned.find((t) => t.machine === id);
-        return [id, !turn ? "" : turn.person ? `person:${turn.person}` : "undecided"];
-      }),
-    );
-    return planPage(lists, week, choices);
+    return planPage(lists, week, lists.weeks[week] ?? []);
   }
 
   const data = await request.formData();
   const field = fieldReader(data);
-  const lists = await loadLists(env);
   const week = isRealDate(field("week")) ? field("week") : weekOf(lists.today);
-  // A machine missing from the form is not "not this week": it was added after the form was opened.
-  const choices = Object.fromEntries(
-    lists.machines.map(({ id }) => [id, data.has(`machine:${id}`) ? field(`machine:${id}`) : undefined]),
-  );
+  // People ticked under a machine that is not ticked are hidden on the form, so they don't count.
+  const planned = data.getAll("machine").map(String);
+  const turns = [...new Set(planned)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
   return submit({
     code: field("code"),
     expected: env.PLAN_CODE,
-    again: (problem) => planPage(lists, week, choices, problem),
+    again: (problem) => planPage(lists, week, turns, problem),
     attempt: async () => {
-      const turns = validatePlan(field("week"), choices, lists);
-      await save(env, "data/schedule.json", `Plan the week of ${week}`, (schedule) => replaceWeek(schedule, week, turns));
-      return planSavedPage(lists, week, turns);
+      // Without this, a form opened before the machines changed would silently unplan the missing ones.
+      if (field("shown") !== lists.machines.map((m) => m.id).join(" ")) {
+        throw new Rejection("This form is out of date. Open the plan again from the cleaning page.");
+      }
+      const checked = validatePlan(field("week"), turns, lists);
+      await save(env, "data/schedule.json", `Plan the week of ${week}`, (file) => replaceWeek(file, week, checked));
+      return planSavedPage(lists, week, checked);
     },
   });
 }
@@ -212,6 +285,7 @@ function setupProblems(env, codeName) {
 
 const FORMS = {
   "/": { show: cleaningForm, secret: "RECORD_CODE" },
+  "/edit": { show: editForm, secret: "PLAN_CODE" },
   "/plan": { show: planForm, secret: "PLAN_CODE" },
   "/people": { show: peopleForm, secret: "PLAN_CODE" },
 };

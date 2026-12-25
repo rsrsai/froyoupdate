@@ -54,7 +54,7 @@ The schedule is filled in by hand. Nothing is assigned automatically.
   "timezone": "America/New_York",
   "weeks": {
     "2026-12-28": [
-      { "machine": "machine-1", "person": "person-1" },
+      { "machine": "machine-1", "people": ["person-1", "person-2"] },
       { "machine": "machine-2" }
     ],
     "2027-01-04": []
@@ -66,7 +66,8 @@ To plan a week, find its Monday in `data/schedule.json` and add one entry for
 each machine to clean that week. This example is not the real schedule.
 
 - A week can have any number of machines, each listed once.
-- Leave out `person` until you know who will clean that machine.
+- `people` lists who cleans that machine. Leave it out until you know.
+- Older entries hold one `"person"` instead of `people`. Both work.
 - An empty list, or a week that is not in the file, means nothing is decided yet.
 - To plan further ahead, add more Mondays.
 
@@ -79,7 +80,7 @@ The first recorded cleaning creates the `data/cleanings/` folder. For example,
 {
   "week": "2026-12-28",
   "cleanings": [
-    { "machine": "machine-2", "person": "person-2", "cleanedOn": "2026-12-30" }
+    { "machine": "machine-2", "people": ["person-2"], "cleanedOn": "2026-12-30" }
   ]
 }
 ```
@@ -87,10 +88,11 @@ The first recorded cleaning creates the `data/cleanings/` folder. For example,
 - `week` matches the file name.
 - `cleanings` is a list, with one entry for each machine cleaned that
   week. A machine appears at most once a week.
-- `machine` and `person` say what really happened, which may differ from the
+- `machine` and `people` say what really happened, which may differ from the
   schedule, for example after a swap.
 - `cleanedOn` is the date of the cleaning and falls inside that week.
-- No file means no cleaning has been recorded for that week. A page can find the
+- Older entries hold one `"person"` instead of `people`. Both work.
+- No file, or an empty list, means no cleaning has been recorded for that week. A page can find the
   records by trying each Monday, without needing a list of files.
 
 ## Guess to confirm
