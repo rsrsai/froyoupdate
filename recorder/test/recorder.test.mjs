@@ -138,8 +138,17 @@ test("a visitor over the limit, or a missing setup, gets no form", async (t) => 
   t.mock.method(console, "error", () => {});
   const limited = await setup(t, {}, { LIMITER: { limit: async () => ({ success: false }) } });
   assert.equal((await limited.post()).status, 429);
-  for (const env of [{ RECORD_CODE: "short" }, { RECORD_CODE: undefined }, { GITHUB_TOKEN: "" }]) {
-    assert.equal((await (await setup(t, {}, env)).post({ code: env.RECORD_CODE ?? "" })).status, 500);
+  const setups = [
+    [{ RECORD_CODE: "short" }, /RECORD_CODE needs at least 12/],
+    [{ RECORD_CODE: undefined }, /RECORD_CODE is missing/],
+    [{ GITHUB_TOKEN: "" }, /GITHUB_TOKEN is missing/],
+    [{ PLAN_CODE: CODE }, /must be different/],
+  ];
+  for (const [env, says] of setups) {
+    const { status, html } = await (await setup(t, {}, env)).post({ code: env.RECORD_CODE ?? "" });
+    assert.equal(status, 500);
+    assert.match(html, says);
+    assert.ok(!html.includes("short") && !html.includes(CODE), "never shows a value");
   }
 });
 
