@@ -134,6 +134,13 @@ export function canPlan(week, today) {
   return week >= weekOf(today) && week <= addDays(weekOf(today), FURTHEST_PLAN_DAYS);
 }
 
+/** The Mondays of all weeks that can be planned, starting with this week. */
+export function plannableWeeks(today) {
+  const weeks = [];
+  for (let week = weekOf(today); canPlan(week, today); week = addDays(week, 7)) weeks.push(week);
+  return weeks;
+}
+
 /** Checks a submitted plan: for each machine to clean, the ids of the people, or none if undecided. */
 export function validatePlan(week, turns, { machines, people, today }) {
   if (!isRealDate(week) || weekOf(week) !== week || !canPlan(week, today)) {
