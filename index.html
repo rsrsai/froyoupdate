@@ -176,27 +176,29 @@ function todayIn(timeZone, now = new Date()) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+// Who an entry in the plan or in a record names. Older entries have one "person".
+function peopleOf({ people, person }) {
+  return people ?? (person ? [person] : []);
+}
+
 // Joins what was planned for a week with what was cleaned. Each machine appears
 // once per cleaning; a planned machine with no record has cleaning: null.
 function weekEntries(turns, cleanings) {
-  const planned = turns.flatMap(({ machine, person }) => {
-    const done = cleanings.filter((cleaning) => cleaning.machine === machine);
-    return done.length
-      ? done.map((cleaning) => ({ machine, person: cleaning.person, cleaning }))
-      : [{ machine, person, cleaning: null }];
+  const cleaned = (cleaning) => ({ machine: cleaning.machine, people: peopleOf(cleaning), cleaning });
+  const planned = turns.flatMap((turn) => {
+    const done = cleanings.filter(({ machine }) => machine === turn.machine);
+    return done.length ? done.map(cleaned) : [{ machine: turn.machine, people: peopleOf(turn), cleaning: null }];
   });
-  const extra = cleanings
-    .filter(({ machine }) => !turns.some((turn) => turn.machine === machine))
-    .map((cleaning) => ({ machine: cleaning.machine, person: cleaning.person, cleaning }));
+  const extra = cleanings.filter(({ machine }) => !turns.some((turn) => turn.machine === machine)).map(cleaned);
   return [...planned, ...extra];
 }
 
 // Links to the forms in the recording service. A value that is not known yet is
 // left out, and the form asks for it.
-function recordLink(recorderUrl, { machine, person, cleanedOn }) {
+function recordLink(recorderUrl, { machine, people, cleanedOn }) {
   const url = new URL("/", recorderUrl);
   url.searchParams.set("machine", machine);
-  if (person) url.searchParams.set("person", person);
+  for (const person of people) url.searchParams.append("person", person);
   if (cleanedOn) url.searchParams.set("cleaned_on", cleanedOn);
   return url.href;
 }
@@ -261,7 +263,9 @@ function formatDate(date, options = { day: "numeric", month: "short" }) {
 }
 const weekRange = (week) => `${formatDate(week)} to ${formatDate(addDays(week, 6))}`;
 const machineName = (id) => state.machines.get(id) ?? id;
-const personName = (id) => (id ? state.people.get(id) ?? id : "Nobody assigned yet");
+const peopleList = new Intl.ListFormat("en", { type: "conjunction" });
+const names = (people) => peopleList.format(people.map((id) => state.people.get(id) ?? id));
+const planNames = (people) => names(people) || "Nobody assigned yet";
 const turnsFor = (week) => state.schedule.weeks[week] ?? [];
 const longDate = { weekday: "short", day: "numeric", month: "short" };
 
@@ -310,7 +314,7 @@ function renderCalendar() {
   else if (!waiting.length) heading = "Every planned machine is cleaned";
   $("waiting-title").textContent = heading;
   $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry) =>
-    el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: personName(entry.person) }), ...markButton(entry, week))));
+    el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: planNames(entry.people) }), ...markButton(entry, week))));
   $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")),
     ...(RECORDER_URL ? [link(peopleLink(RECORDER_URL), "Change people", "plain")] : []));
 
@@ -323,8 +327,8 @@ function renderCalendar() {
       day.className = "today";
       day.setAttribute("aria-current", "date");
     }
-    day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, person }) =>
-      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${personName(person)}` }))));
+    day.append(...entries.filter(({ cleaning }) => cleaning?.cleanedOn === date).map(({ machine, people }) =>
+      el("p", { className: "cleaned" }, el("strong", { textContent: machineName(machine) }), el("span", { className: "done", textContent: `Cleaned by ${names(people)}` }))));
     return day;
   }));
 }
@@ -343,8 +347,8 @@ async function showWeek(week) {
 
 function turnList(turns) {
   if (!turns.length) return el("p", { className: "undecided", textContent: "Not decided yet" });
-  return el("ul", { className: "turns" }, ...turns.map(({ machine, person }) =>
-    el("li", {}, el("strong", { textContent: machineName(machine) }), ` ${personName(person)}`)));
+  return el("ul", { className: "turns" }, ...turns.map((turn) =>
+    el("li", {}, el("strong", { textContent: machineName(turn.machine) }), ` ${planNames(peopleOf(turn))}`)));
 }
 
 function renderNextWeek() {
@@ -376,12 +380,12 @@ function historyRows(week) {
 
   const canRecord = addDays(week, 6) >= addDays(state.today, -RECORD_WITHIN_DAYS);
   return weekEntries(turnsFor(week), record?.cleanings ?? []).map((entry) => {
-    const { machine, person, cleaning } = entry;
-    if (cleaning) return row(weekRange(week), machineName(machine), personName(person), formatDate(cleaning.cleanedOn, longDate));
+    const { machine, people, cleaning } = entry;
+    if (cleaning) return row(weekRange(week), machineName(machine), names(people), formatDate(cleaning.cleanedOn, longDate));
     const missed = row(
       weekRange(week),
       machineName(machine),
-      person ? `Not recorded (planned: ${personName(person)})` : "Not recorded",
+      people.length ? `Not recorded (planned: ${names(people)})` : "Not recorded",
       (canRecord && markLinks(entry, "Record it", "plain")[0]) || "",
     );
     missed.className = "missed";
