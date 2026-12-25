@@ -12,7 +12,7 @@ name = "LIMITER"
 namespace_id = "1001"
 simple = { limit = 20, period = 60 }
 
-# Three secrets are set with "wrangler secret put" and never committed:
+# Three secrets are set in Cloudflare and never committed:
 #   RECORD_CODE   the code that cleaners type, at least 12 characters
 #   PLAN_CODE     a different code, for whoever plans the weeks, also at least 12
 #   GITHUB_TOKEN  a fine-grained token for REPO only, with Contents read and write

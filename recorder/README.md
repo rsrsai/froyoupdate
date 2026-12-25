@@ -11,33 +11,47 @@ Plan this week  → /plan  planner's code → data/schedule.json
 
 ## Set it up
 
-You need a free Cloudflare account and [Node.js](https://nodejs.org/). The data
-files must already be on `main`.
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up). Everything
+is done in the browser, once this folder and the data files are on `main`.
 
-1. [Create a fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new).
+1. **Get a GitHub token.** [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new).
    Under **Repository access**, choose **Only select repositories** and this
-   repository. Under **Permissions**, give **Contents** read and write, and nothing else.
-   When the token expires, recording stops until you repeat this step and step 3.
-2. Think of two different codes, one for the cleaners and one for whoever plans the
-   weeks: at least 12 characters each, and hard to guess.
-3. From this folder, run these commands. Paste the token and the codes when
-   asked, and never put any of them in a file here.
+   repository. Under **Permissions**, give **Contents** read and write, and nothing
+   else. Keep the page open, because the token is shown only once.
+2. **Create the service.** In the [Cloudflare dashboard](https://dash.cloudflare.com/),
+   open **Workers & Pages**, choose **Create application**, then **GitHub**, and pick
+   this repository. Name it `froyo-recorder`, set the root directory to `recorder`
+   (it may be under advanced settings), leave the build command empty, and choose
+   **Save and Deploy**.
+3. **Add three secrets.** In the new service, open **Settings**, find **Variables and
+   Secrets**, and add these with the type **Secret**. Then choose **Deploy**.
 
-   ```sh
-   npx wrangler@4 login
-   npx wrangler@4 deploy
-   npx wrangler@4 secret put GITHUB_TOKEN
-   npx wrangler@4 secret put RECORD_CODE
-   npx wrangler@4 secret put PLAN_CODE
-   ```
+   | Name | Value |
+   | --- | --- |
+   | `GITHUB_TOKEN` | The token from step 1 |
+   | `RECORD_CODE` | A code to give to the cleaners |
+   | `PLAN_CODE` | A different code, for whoever plans the weeks |
 
-4. `deploy` prints the address, such as `https://froyo-recorder.<you>.workers.dev`.
-   Open it and record a real cleaning to check that it works.
-5. Set `RECORDER_URL`, near the top of `assets/app.js`, to that address, without a
-   slash at the end. The page then shows its **Mark as cleaned** and planning links.
+   Each code needs at least 12 characters and should be hard to guess. Never put
+   the token or the codes in a file here.
+4. **Try it.** Open the service's address, such as
+   `https://froyo-recorder.<you>.workers.dev`. It should show the form. Before the
+   secrets are added, it says "Not set up yet".
+5. **Connect the page.** Set `RECORDER_URL`, near the top of `assets/app.js`, to that
+   address, without a slash at the end. The page then shows its **Mark as cleaned**
+   and planning links.
 
-To change the code, for example when someone leaves, run its `secret put`
-command again.
+To change a code, for example when someone leaves, edit its secret in the same
+place. When the token expires, saving stops until you make a new one and replace
+`GITHUB_TOKEN`.
+
+Cloudflare rebuilds the service whenever `main` changes, which includes every saved
+record. To rebuild only when the service itself changes, set its
+[build watch path](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/)
+to `recorder/*`.
+
+If you prefer a terminal, run `npx wrangler@4 deploy` in this folder, then
+`npx wrangler@4 secret put <name>` for each secret.
 
 ## What it accepts
 
