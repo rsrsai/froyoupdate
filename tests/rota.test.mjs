@@ -1,0 +1,41 @@
+// Run with: node --test tests/rota.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { addDays, mondayOf, planLink, recordLink, todayIn, weekEntries } from "../assets/rota.js";
+
+test("a week runs Monday to Sunday, across a new year", () => {
+  assert.equal(mondayOf("2026-12-21"), "2026-12-21");
+  assert.equal(mondayOf("2026-12-27"), "2026-12-21");
+  assert.equal(mondayOf("2027-01-01"), "2026-12-28");
+  assert.equal(addDays("2026-12-28", 7), "2027-01-04");
+});
+
+test("today depends on the timezone", () => {
+  const now = new Date("2026-12-28T02:00:00Z");
+  assert.equal(todayIn("UTC", now), "2026-12-28");
+  assert.equal(todayIn("America/New_York", now), "2026-12-27");
+});
+
+test("planned machines are joined with their records", () => {
+  const turns = [{ machine: "m1", person: "p1" }, { machine: "m2" }];
+  const swapped = { machine: "m1", person: "p3", cleanedOn: "2026-12-29" };
+  const extra = { machine: "m5", person: "p1", cleanedOn: "2026-12-30" };
+  assert.deepEqual(weekEntries(turns, [extra, swapped]), [
+    { machine: "m1", person: "p3", cleaning: swapped },
+    { machine: "m2", person: undefined, cleaning: null },
+    { machine: "m5", person: "p1", cleaning: extra },
+  ]);
+  assert.deepEqual(weekEntries([], []), []);
+});
+
+test("the record link carries what is known", () => {
+  assert.equal(
+    recordLink("https://example.com", { machine: "m3", person: "p&3", cleanedOn: "2026-12-22" }),
+    "https://example.com/?machine=m3&person=p%263&cleaned_on=2026-12-22",
+  );
+  assert.equal(recordLink("https://example.com", { machine: "m3" }), "https://example.com/?machine=m3");
+});
+
+test("the plan link names the week", () => {
+  assert.equal(planLink("https://example.com", "2026-12-28"), "https://example.com/plan?week=2026-12-28");
+});
