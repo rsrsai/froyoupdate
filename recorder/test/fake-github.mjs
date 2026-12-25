@@ -16,7 +16,11 @@ export async function startFakeGitHub(files, { port = 0 } = {}) {
     const path = new URL(request.url, "http://x").pathname.replace("/repos/owner/repo/contents/", "");
     if (request.method === "GET") {
       const text = state.files.get(path);
-      if (text === undefined) return send(404, {});
+      if (text === undefined) {
+        const inFolder = [...state.files.keys()].filter((name) => name.startsWith(`${path}/`));
+        if (!inFolder.length) return send(404, {});
+        return send(200, inFolder.map((name) => ({ type: "file", name: name.slice(path.length + 1) })));
+      }
       return send(200, { sha: sha(text), content: Buffer.from(text).toString("base64").replace(/(.{60})/g, "$1\n") });
     }
 

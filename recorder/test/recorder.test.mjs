@@ -337,6 +337,38 @@ test("a record in the old format can be opened and corrected, and others stay as
   assert.deepEqual(saved().cleanings, [record("m1", ["p1", "p2"]), other]);
 });
 
+test("every form has the same tabs, with its own marked", async (t) => {
+  const { open, post, edit } = await setup(t);
+  const current = (html) => [...html.matchAll(/<a href="([^"]*)" aria-current="page">/g)].map((m) => m[1]);
+  for (const path of ["", "plan", "edit", "people"]) {
+    const { html } = await open(path);
+    for (const tab of ["/", "/plan", "/edit", "/people"]) assert.ok(html.includes(`<a href="${tab}"`), `${path}: ${tab}`);
+    assert.deepEqual(current(html), [`/${path}`]);
+  }
+  assert.deepEqual(current((await post()).html), ["/"]);
+  assert.deepEqual(current((await edit(record("m1", "p1"), { action: "remove" })).html), ["/edit"]);
+  assert.deepEqual(current((await open("nothing")).html), []);
+});
+
+test("the edit tab lists saved cleanings, newest first, a few weeks at a time", async (t) => {
+  assert.match((await (await setup(t)).open("edit")).html, /no saved cleanings/);
+  const mondays = Array.from({ length: 12 }, (_, i) => addDays(weekOf(TODAY), -7 * i));
+  const files = mondays.map((week, i) => [
+    `data/cleanings/${week}.json`,
+    JSON.stringify({ week, ...(i === 1 && { placeholder: true }), cleanings: [record("m1", ["p1", "p2"], week)] }),
+  ]);
+  const { open } = await setup(t, Object.fromEntries(files));
+  const listed = (html) => [...html.matchAll(/\/edit\?week=([\d-]+)&#38;machine=m1/g)].map((m) => m[1]);
+  const first = (await open("edit")).html;
+  assert.deepEqual(listed(first), [mondays[0], ...mondays.slice(2, 10)]);
+  assert.match(first, /One, cleaned by Zoë and &#60;b&#62;Bo/);
+  const older = first.match(/\/(edit\?before=[\d-]+)/)[1];
+  const second = (await open(older)).html;
+  assert.deepEqual(listed(second), mondays.slice(10));
+  assert.ok(!second.includes("Older cleanings"));
+  assert.equal((await open(`edit?week=${mondays[0]}&machine=m1`)).status, 200);
+});
+
 test("a record can be removed, and recorded again", async (t) => {
   const { edit, saved, post, open } = await setup(t, weekWith(OLD));
   assert.match((await edit(OLD, { action: "remove" })).html, /<h1>Removed/);

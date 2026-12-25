@@ -1,12 +1,13 @@
 // Four forms that save to git, for people without a GitHub account:
 //   /      records a cleaning, with the code that the cleaners share
-//   /edit  corrects or removes a recorded cleaning, with the planner's code
+//   /edit  lists the recorded cleanings, and corrects or removes one, with the planner's code
 //   /plan  sets which machines are cleaned in a week and by whom, with the planner's code
 //   /people  changes the names of the people who clean, with the planner's code
 // The codes are the only access check. They are checked before anything is written.
 
-import { readFile, writeFile } from "./github.mjs";
+import { listFiles, readFile, writeFile } from "./github.mjs";
 import {
+  editListPage,
   editPage,
   formPage,
   messagePage,
@@ -21,6 +22,7 @@ import {
   addToWeek,
   canPlan,
   changeInWeek,
+  cleaningsIn,
   dateIn,
   findCleaning,
   isRealDate,
@@ -34,6 +36,7 @@ import {
 
 const MIN_CODE_LENGTH = 12;
 const ATTEMPTS = 4;
+const WEEKS_LISTED = 10; // Each is a request to GitHub, and Cloudflare limits those per visit.
 
 async function sameText(a, b) {
   // Comparing hashes takes the same time wherever the texts differ.
@@ -151,7 +154,7 @@ async function cleaningForm(request, env, url) {
       );
       const message = `Record cleaning of ${entry.machine} by ${entry.people.join(", ")} on ${entry.cleanedOn}`;
       await save(env, path, message, (file) => addToWeek(file, entry));
-      return savedPage({ ...lists, people }, entry);
+      return savedPage({ ...lists, people }, entry, { tab: "/" });
     },
   });
 }
@@ -167,14 +170,36 @@ function readOriginal(text) {
   return null;
 }
 
+/** The most recent weeks with cleanings, or those before a date. */
+async function editList(env, lists, before) {
+  const weeks = (await listFiles(env, "data/cleanings"))
+    .map((name) => name.replace(/\.json$/, ""))
+    .filter((week) => isRealDate(week) && (!before || week < before))
+    .sort()
+    .reverse();
+  const shown = await Promise.all(
+    weeks
+      .slice(0, WEEKS_LISTED)
+      .map(async (week) => ({ week, cleanings: cleaningsIn((await readFile(env, weekFile(week)))?.json) })),
+  );
+  return editListPage(
+    lists,
+    shown.filter(({ cleanings }) => cleanings.length),
+    weeks.length > WEEKS_LISTED ? weeks[WEEKS_LISTED - 1] : null,
+  );
+}
+
 async function editForm(request, env, url) {
   const lists = await loadLists(env);
   if (request.method === "GET") {
+    if (!url.searchParams.has("week") && !url.searchParams.has("machine")) {
+      return editList(env, lists, url.searchParams.get("before"));
+    }
     const week = url.searchParams.get("week") ?? "";
     const file = isRealDate(week) ? await readFile(env, weekFile(weekOf(week))) : null;
     const original = findCleaning(file?.json, url.searchParams.get("machine"));
     if (!original) {
-      return messagePage(404, "No such record", "There is no saved cleaning of that machine in that week.");
+      return messagePage("/edit", 404, "No such record", "There is no saved cleaning of that machine in that week.");
     }
     const people = peopleOf(original);
     return editPage(lists, original, { ...original, people, newPerson: "" });
@@ -184,7 +209,7 @@ async function editForm(request, env, url) {
   const field = fieldReader(data);
   const form = readCleaning(data);
   const original = readOriginal(field("original"));
-  if (!original) return messagePage(400, "Can't edit that", "Open the record again from the cleaning page.");
+  if (!original) return messagePage("/edit", 400, "Can't edit that", "Open the record again from the cleaning page.");
   const week = weekOf(original.cleanedOn);
   const about = `cleaning of ${original.machine} on ${original.cleanedOn}`;
   return submit({
@@ -194,7 +219,7 @@ async function editForm(request, env, url) {
     attempt: async () => {
       if (field("action") === "remove") {
         await save(env, weekFile(week), `Remove ${about}`, (file) => changeInWeek(file, week, original, null));
-        return savedPage(lists, original, "Removed");
+        return savedPage(lists, original, { tab: "/edit", title: "Removed" });
       }
       const checked = validateCleaning(form, lists, { unchangedDate: original.cleanedOn });
       const newWeek = weekOf(checked.cleanedOn);
@@ -213,7 +238,7 @@ async function editForm(request, env, url) {
         await save(env, weekFile(newWeek), `Move ${about} to ${entry.cleanedOn}`, (file) => addToWeek(file, entry));
         await save(env, weekFile(week), `Remove moved ${about}`, (file) => changeInWeek(file, week, original, null));
       }
-      return savedPage({ ...lists, people }, entry);
+      return savedPage({ ...lists, people }, entry, { tab: "/edit" });
     },
   });
 }
@@ -224,7 +249,7 @@ async function planForm(request, env, url) {
     const asked = url.searchParams.get("week") ?? "";
     const week = isRealDate(asked) ? weekOf(asked) : weekOf(lists.today);
     if (!canPlan(week, lists.today)) {
-      return messagePage(400, "Can't plan that week", "Only this week and the year ahead can be planned.");
+      return messagePage("/plan", 400, "Can't plan that week", "Only this week and the year ahead can be planned.");
     }
     return planPage(lists, week, lists.weeks[week] ?? []);
   }
@@ -293,18 +318,18 @@ const FORMS = {
 async function handle(request, env) {
   const url = new URL(request.url);
   const form = Object.hasOwn(FORMS, url.pathname) ? FORMS[url.pathname] : null;
-  if (!form) return messagePage(404, "Not found", "There is nothing at this address.");
+  if (!form) return messagePage(null, 404, "Not found", "There is nothing at this address.");
   if (request.method !== "GET" && request.method !== "POST") {
-    return messagePage(405, "Not allowed", "This address only shows and saves the form.");
+    return messagePage(url.pathname, 405, "Not allowed", "This address only shows and saves the form.");
   }
   const problems = setupProblems(env, form.secret);
   if (problems.length) {
-    return messagePage(500, "Not set up yet", `In the Cloudflare settings: ${problems.join("; ")}.`);
+    return messagePage(url.pathname, 500, "Not set up yet", `In the Cloudflare settings: ${problems.join("; ")}.`);
   }
 
   const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
   if (!(await env.LIMITER.limit({ key: visitor })).success) {
-    return messagePage(429, "Too many tries", "Wait a minute, then go back and try again.");
+    return messagePage(url.pathname, 429, "Too many tries", "Wait a minute, then go back and try again.");
   }
   return form.show(request, env, url);
 }
@@ -315,7 +340,7 @@ export default {
       return await handle(request, env);
     } catch (error) {
       console.error(error);
-      return messagePage(502, "Something went wrong", "It may not have been saved. Check the cleaning page in a few minutes before trying again.");
+      return messagePage(null, 502, "Something went wrong", "It may not have been saved. Check the cleaning page in a few minutes before trying again.");
     }
   },
 };

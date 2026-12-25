@@ -30,6 +30,14 @@ export async function readFile(env, path) {
   return { json: JSON.parse(new TextDecoder().decode(bytes)), sha };
 }
 
+/** The names of the files in a folder, or none if there is no such folder. */
+export async function listFiles(env, path) {
+  const response = await request(env, `${path}?ref=${encodeURIComponent(env.BRANCH)}`);
+  if (response.status === 404) return [];
+  if (!response.ok) throw new GitHubError(response.status, `listing ${path}`);
+  return (await response.json()).filter((item) => item.type === "file").map((item) => item.name);
+}
+
 /** Commits a file. Returns false if the file or branch changed in the meantime. */
 export async function writeFile(env, path, { text, sha, message }) {
   // Named here, or GitHub would credit every record to the owner of the token.
