@@ -2,6 +2,9 @@
 
 import { addDays, canPlan, oldestCleaning } from "./record.mjs";
 
+/** The public cleaning page, which links to these forms. */
+const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
+
 const STYLE = `
 :root { color-scheme: light dark; --bg: light-dark(#fff, #241019); --ink: light-dark(#2b1019, #fbeaf0); --soft: light-dark(#6f4a58, #d3aebc); }
 * { box-sizing: border-box; }
@@ -14,6 +17,7 @@ button { min-height: 48px; border: 0; border-radius: 24px; background: #ffc94d; 
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 a { color: inherit; }
 nav { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.back { margin-top: 2rem; }
 .problem { margin: 0 0 1.25rem; padding: 12px 16px; border-radius: 10px; background: #8f123f; color: #fff; }
 `;
 
@@ -30,6 +34,7 @@ function respond(status, title, body) {
 <style>${STYLE}</style>
 <h1>${escape(title)}</h1>
 ${body}
+<p class="back"><a href="${CLEANING_PAGE}">Back to the cleaning page</a></p>
 </html>
 `;
   return new Response(html, {
@@ -85,7 +90,7 @@ export function savedPage({ machine, person, cleanedOn }) {
     200,
     "Saved",
     `<p>${escape(machine.name)} was cleaned by ${escape(person.name)} on ${escape(cleanedOn)}.</p>
-<p>The cleaning page can take a few minutes to show it. You can close this one.</p>`,
+<p>The cleaning page can take a few minutes to show it.</p>`,
   );
 }
 
