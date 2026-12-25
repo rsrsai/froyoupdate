@@ -1,17 +1,20 @@
-// The HTML that cleaners and the planner see.
+// The HTML that users and the admin see.
 
 import { addDays, canPlan, oldestCleaning, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
 
 /** The public cleaning page, which links to these forms. */
 const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
 
+/** Signs out of this service. Cloudflare Access answers at this address, not the recorder. */
+const SIGN_OUT = "/cdn-cgi/access/logout";
+
 /** What the service can do, shown as tabs on every page. */
 const TABS = [
-  ["/", "Record"],
-  ["/plan", "Plan"],
-  ["/edit", "Edit"],
-  ["/people", "People"],
-  [CLEANING_PAGE, "Main page"],
+  { address: "/", name: "Record" },
+  { address: "/plan", name: "Plan", adminOnly: true },
+  { address: "/edit", name: "Edit", adminOnly: true },
+  { address: "/people", name: "People", adminOnly: true },
+  { address: CLEANING_PAGE, name: "Main page" },
 ];
 
 const STYLE = `
@@ -54,25 +57,31 @@ function escape(value) {
   return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-function tabBar(current) {
-  const links = TABS.map(
-    ([address, name]) => `<a href="${address}"${address === current ? ' aria-current="page"' : ""}>${name}</a>`,
+function tabBar(current, user) {
+  const links = TABS.filter((tab) => !tab.adminOnly || user?.admin).map(
+    ({ address, name }) => `<a href="${address}"${address === current ? ' aria-current="page"' : ""}>${name}</a>`,
   );
   return `<nav class="tabs" aria-label="Forms">${links.join("")}</nav>`;
 }
 
-/** The tab is the address of the form that the page belongs to, or null if it belongs to none. */
+/** A page to render. The tab is the address of the form that it belongs to, or null if none. */
 function respond(tab, status, title, body) {
+  return { tab, status, title, body };
+}
+
+/** The user is { email, admin }, or null if nobody is signed in. */
+export function render({ tab, status, title, body }, user) {
   const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>
 <style>${STYLE}</style>
-${tabBar(tab)}
+${tabBar(tab, user)}
 <h1>${escape(title)}</h1>
 ${body}
 <p class="back"><a href="${CLEANING_PAGE}">Back to the cleaning page</a></p>
+${user ? `<p>Signed in as ${escape(user.email)}. <a href="${SIGN_OUT}">Sign out</a></p>` : ""}
 </html>
 `;
   return new Response(html, {
@@ -82,7 +91,8 @@ ${body}
       "Cache-Control": "no-store",
       "Content-Security-Policy":
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-      "Referrer-Policy": "no-referrer",
+      // Not "no-referrer": browsers then hide which site a form was sent from, which saving checks.
+      "Referrer-Policy": "same-origin",
       "X-Content-Type-Options": "nosniff",
     },
   });
@@ -118,12 +128,6 @@ function problemNote(problem) {
   return problem ? `<p class="problem" role="alert">${escape(problem)}</p>` : "";
 }
 
-// The hidden name lets a password manager keep the two codes apart.
-function codeField(account, label) {
-  return `<input name="account" value="${account}" autocomplete="username" hidden>
-<label>${label} <input type="password" name="code" required autocomplete="current-password"></label>`;
-}
-
 function cleaningFields({ machines, people, today }, values, oldest) {
   return `<label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
 <fieldset><legend>Cleaned by</legend><div class="ticks">${personTicks("person", people, values.people)}</div></fieldset>
@@ -139,7 +143,6 @@ export function formPage(lists, values, { problem, status = 200 } = {}) {
     `${problemNote(problem)}
 <form method="post" action="/">
 ${cleaningFields(lists, values, oldestCleaning(lists.today))}
-${codeField("cleaner", "Code")}
 <button>Save</button>
 </form>`,
   );
@@ -160,7 +163,7 @@ export function editListPage({ machines, people }, weeks, older) {
     "/edit",
     200,
     "Edit a cleaning",
-    `${sections.length ? `<p>Choose a cleaning to correct or remove. You need the planner code to save.</p>\n${sections.join("\n")}` : "<p>There are no saved cleanings here.</p>"}
+    `${sections.length ? `<p>Choose a cleaning to correct or remove.</p>\n${sections.join("\n")}` : "<p>There are no saved cleanings here.</p>"}
 ${older ? `<p><a href="/edit?before=${escape(older)}">Older cleanings</a></p>` : ""}`,
   );
 }
@@ -177,7 +180,6 @@ export function editPage(lists, original, values, { problem, status = 200 } = {}
 <input type="hidden" name="week" value="${escape(weekOf(original.cleanedOn))}">
 <input type="hidden" name="original" value="${escape(JSON.stringify(original))}">
 ${cleaningFields(lists, values, oldest)}
-${codeField("planner", "Planner code")}
 <button name="action" value="save">Save changes</button>
 <button name="action" value="remove" class="remove">Remove this record</button>
 </form>`,
@@ -240,7 +242,6 @@ ${problemNote(problem)}
 <input type="hidden" name="week" value="${escape(week)}">
 <input type="hidden" name="shown" value="${escape(machines.map((m) => m.id).join(" "))}">
 ${rows.join("\n")}
-${codeField("planner", "Planner code")}
 <button>Save plan</button>
 </form>`,
   );
@@ -278,7 +279,6 @@ export function peoplePage({ people }, names, added, { problem, status = 200 } =
 <form method="post" action="/people">
 ${rows.join("\n")}
 ${[0, 1, 2].map((i) => `<label>Add someone ${field("added", added[i] ?? "")}</label>`).join("\n")}
-${codeField("planner", "Planner code")}
 <button>Save people</button>
 </form>`,
   );
