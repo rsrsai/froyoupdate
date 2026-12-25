@@ -47,7 +47,7 @@ them in these lists, so that old records still show a name.
 ```json
 {
   "timezone": "America/New_York",
-  "startWeek": "2026-12-07",
+  "startWeek": "2026-12-28",
   "machineOrder": [
     "machine-1", "machine-2", "machine-3", "machine-4",
     "machine-5", "machine-6", "machine-7"
@@ -69,10 +69,14 @@ Weeks before `startWeek` have no planned turn. With the data above:
 
 | Week | Machine | Person |
 | --- | --- | --- |
-| 2026-12-07 | machine-1 | person-1 |
-| 2026-12-14 | machine-2 | person-2 |
-| 2026-12-21 | machine-3 | person-3 |
-| 2026-12-28 | machine-4 | person-4 |
+| 2026-12-28 | machine-1 | person-1 |
+| 2027-01-04 | machine-2 | person-2 |
+| 2027-01-11 | machine-3 | person-3 |
+| 2027-01-18 | machine-4 | person-4 |
+| 2027-01-25 | machine-5 | person-1 |
+| 2027-02-01 | machine-6 | person-2 |
+| 2027-02-08 | machine-7 | person-3 |
+| 2027-02-15 | machine-1 | person-4 |
 
 If the two lists have the same length, each person always gets the same machine.
 
@@ -103,6 +107,7 @@ new order. Past records are separate files, so they do not change.
 ## Guesses to confirm
 
 - One machine is cleaned each week, by one person.
-- Machines and people each take turns in a fixed order.
+- Machines and people each take turns in a fixed order, starting with Machine 1
+  in the week of 2026-12-28.
 - Weeks start on Monday.
 - There are four people.

@@ -1,7 +1,7 @@
 {
   "placeholder": true,
   "timezone": "America/New_York",
-  "startWeek": "2026-12-07",
+  "startWeek": "2026-12-28",
   "machineOrder": [
     "machine-1", "machine-2", "machine-3", "machine-4",
     "machine-5", "machine-6", "machine-7"
