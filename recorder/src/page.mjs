@@ -1,6 +1,6 @@
 // The HTML that cleaners and the planner see.
 
-import { addDays, canPlan, oldestCleaning } from "./record.mjs";
+import { addDays, canPlan, oldestCleaning, peopleOf, weekOf } from "./record.mjs";
 
 /** The public cleaning page, which links to these forms. */
 const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
@@ -17,6 +17,18 @@ button { min-height: 48px; border: 0; border-radius: 24px; background: #ffc94d; 
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 a { color: inherit; }
 nav { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
+.ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .5rem; }
+.tick { display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: 8px 12px; border: 1px solid var(--soft); border-radius: 10px; font-weight: 400; cursor: pointer; }
+.tick input { flex: none; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
+.machine > .tick { font-weight: 700; }
+.machine > .who { margin: .5rem 0 0 1.5rem; }
+.machine > input:not(:checked) ~ .who { display: none; }
+.machine { position: relative; }
+.machine > input { position: absolute; left: 12px; top: 14px; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
+.machine > input + .tick { padding-left: 44px; }
+button.remove { border: 2px solid currentColor; background: none; color: inherit; }
 .back { margin-top: 2rem; }
 .problem { margin: 0 0 1.25rem; padding: 12px 16px; border-radius: 10px; background: #8f123f; color: #fff; }
 `;
@@ -60,9 +72,20 @@ function options(items, chosen) {
   ].join("");
 }
 
-/** People to choose from. Someone no longer offered still shows where they are already chosen. */
-function offered(people, chosen) {
-  return people.filter((p) => !p.hidden || p.id === chosen);
+/** A box to tick for each person. Someone no longer offered still shows where already chosen. */
+function personTicks(name, people, chosen) {
+  return people
+    .filter((p) => !p.hidden || chosen.includes(p.id))
+    .map(
+      (p) =>
+        `<label class="tick"><input type="checkbox" name="${escape(name)}" value="${escape(p.id)}"${chosen.includes(p.id) ? " checked" : ""}> ${escape(p.name)}</label>`,
+    )
+    .join("");
+}
+
+function names(people, ids) {
+  const list = ids.map((id) => people.find((p) => p.id === id)?.name ?? id);
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : (list[0] ?? "");
 }
 
 function problemNote(problem) {
@@ -75,27 +98,50 @@ function codeField(account, label) {
 <label>${label} <input type="password" name="code" required autocomplete="current-password"></label>`;
 }
 
-export function formPage({ machines, people, today }, values, { problem, status = 200 } = {}) {
+function cleaningFields({ machines, people, today }, values, oldest) {
+  return `<label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
+<fieldset><legend>Cleaned by</legend><div class="ticks">${personTicks("person", people, values.people)}</div></fieldset>
+<label>Someone else? Type their initials <input name="new_person" maxlength="20" autocomplete="off" value="${escape(values.newPerson)}"></label>
+<label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldest)}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>`;
+}
+
+export function formPage(lists, values, { problem, status = 200 } = {}) {
   return respond(
     status,
     "Record a cleaning",
     `${problemNote(problem)}
 <form method="post" action="/">
-<label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
-<label>Cleaned by <select name="person">${options(offered(people, values.person), values.person)}</select></label>
-<label>Not on the list? Type their initials <input name="new_person" maxlength="20" autocomplete="off" value="${escape(values.newPerson)}"></label>
-<label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldestCleaning(today))}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>
+${cleaningFields(lists, values, oldestCleaning(lists.today))}
 ${codeField("cleaner", "Code")}
 <button>Save</button>
 </form>`,
   );
 }
 
-export function savedPage({ machine, person, cleanedOn }) {
+/** The original is the saved cleaning that is being corrected, and values is what the form shows. */
+export function editPage(lists, original, values, { problem, status = 200 } = {}) {
+  const oldest = [oldestCleaning(lists.today), original.cleanedOn].sort()[0];
+  return respond(
+    status,
+    "Edit a cleaning",
+    `${problemNote(problem)}
+<form method="post" action="/edit">
+<input type="hidden" name="week" value="${escape(weekOf(original.cleanedOn))}">
+<input type="hidden" name="original" value="${escape(JSON.stringify(original))}">
+${cleaningFields(lists, values, oldest)}
+${codeField("planner", "Planner code")}
+<button name="action" value="save">Save changes</button>
+<button name="action" value="remove" class="remove">Remove this record</button>
+</form>`,
+  );
+}
+
+export function savedPage({ machines, people }, entry, title = "Saved") {
+  const machine = machines.find((m) => m.id === entry.machine)?.name ?? entry.machine;
   return respond(
     200,
-    "Saved",
-    `<p>${escape(machine.name)} was cleaned by ${escape(person.name)} on ${escape(cleanedOn)}.</p>
+    title,
+    `<p>${escape(machine)} was cleaned by ${escape(names(people, peopleOf(entry)))} on ${escape(entry.cleanedOn)}.${title === "Removed" ? " This record is no longer on the list." : ""}</p>
 <p>The cleaning page can take a few minutes to show it.</p>`,
   );
 }
@@ -108,24 +154,23 @@ function weekLink(week, today, text) {
   return canPlan(week, today) ? `<a href="/plan?week=${escape(week)}">${escape(text)}</a>` : "<span></span>";
 }
 
-/** Choices are in the form that validatePlan takes. */
-export function planPage({ machines, people, today }, week, choices, { problem, status = 200 } = {}) {
-  const rows = machines.map(({ id, name }) => {
-    const answers = [
-      { id: "", name: "Not this week" },
-      { id: "undecided", name: "Yes, person not decided" },
-      ...offered(people, choices[id]?.replace("person:", "")).map((p) => ({ id: `person:${p.id}`, name: p.name })),
-    ].map((a) => `<option value="${escape(a.id)}"${a.id === choices[id] ? " selected" : ""}>${escape(a.name)}</option>`);
-    return `<label>${escape(name)} <select name="machine:${escape(id)}">${answers.join("")}</select></label>`;
+/** Turns are the week's plan: a machine, and its people if they are decided. */
+export function planPage({ machines, people, today }, week, turns, { problem, status = 200 } = {}) {
+  const rows = machines.map(({ id, name }, i) => {
+    const turn = turns.find((t) => t.machine === id);
+    return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
+<label class="tick" for="m${i}">${escape(name)}</label>
+<fieldset class="who"><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
   });
   return respond(
     status,
     `Plan ${week} to ${addDays(week, 6)}`,
     `<nav>${weekLink(addDays(week, -7), today, "Earlier week")}${weekLink(addDays(week, 7), today, "Later week")}</nav>
 ${problemNote(problem)}
-<p><a href="/people">Change or add people</a></p>
+<p>Tick the machines to clean, then who cleans each one. Leave the people empty if you haven't decided. <a href="/people">Change or add people</a></p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
+<input type="hidden" name="shown" value="${escape(machines.map((m) => m.id).join(" "))}">
 ${rows.join("\n")}
 ${codeField("planner", "Planner code")}
 <button>Save plan</button>
@@ -134,11 +179,10 @@ ${codeField("planner", "Planner code")}
 }
 
 export function planSavedPage({ machines, people, today }, week, turns) {
-  const nameOf = (list, id) => list.find((item) => item.id === id).name;
-  const items = turns.map(
-    ({ machine, person }) =>
-      `<li>${escape(nameOf(machines, machine))}: ${person ? escape(nameOf(people, person)) : "person not decided"}</li>`,
-  );
+  const items = turns.map((turn) => {
+    const machine = machines.find((m) => m.id === turn.machine).name;
+    return `<li>${escape(machine)}: ${escape(names(people, peopleOf(turn)) || "nobody decided yet")}</li>`;
+  });
   return respond(
     200,
     "Plan saved",

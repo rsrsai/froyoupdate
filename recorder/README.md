@@ -6,6 +6,7 @@ forms, and each save is a commit.
 
 ```text
 Mark as cleaned → /      cleaners' code → data/cleanings/<week>.json
+Edit            → /edit  planner's code → data/cleanings/<week>.json
 Plan this week  → /plan  planner's code → data/schedule.json
 Change people   → /people  planner's code → data/people.json
 ```
@@ -60,8 +61,9 @@ If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the reposito
   they said cleaned, which is not proof.
 - The machine and person must be in the data files. The date can be today or up
   to 90 days ago, and does not need to be in the plan.
-- Each machine has one record per week, and a record is never overwritten. To
-  correct one, edit its file in `data/cleanings/`.
+- Several people can share a machine, in the plan and in a record.
+- Each machine has one record per week, and recording never overwrites it. The planner
+  can correct or remove a record of any age with the edit form. Git keeps the old version.
 - A plan can be saved for this week and the year ahead. Saving replaces that week's
   plan and leaves the other weeks alone. A machine can be planned before you know who
   will clean it.
@@ -80,9 +82,11 @@ Cloudflare as a secret and is never sent to the browser.
 <address>/?machine=machine-1&person=person-1&cleaned_on=2026-12-16
 <address>/plan?week=2026-12-28
 <address>/people
+<address>/edit?week=2026-12-28&machine=machine-1
 ```
 
-Every parameter is optional and only prefills the form.
+The edit form needs both parameters. The others are optional and only prefill the form.
+Repeat `person` to tick several people.
 
 ## Tests
 
