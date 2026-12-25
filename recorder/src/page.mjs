@@ -142,8 +142,9 @@ function personTicks(name, people, chosen) {
     .join("");
 }
 
-function names(people, ids) {
-  const list = ids.map((id) => people.find((p) => p.id === id)?.name ?? id);
+/** The names of some people, or of some machines. */
+function names(items, ids) {
+  const list = ids.map((id) => items.find((p) => p.id === id)?.name ?? id);
   return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : (list[0] ?? "");
 }
 
@@ -281,9 +282,18 @@ function weekPicker(week, today, weeks) {
 </form>`;
 }
 
-/** Turns are the week's plan: a machine, and its people if they are decided. */
-export function planPage({ machines, people, today, weeks }, week, turns, { problem, status = 200 } = {}) {
-  const rows = machines.map(({ id, name }, i) => {
+function cleanedNote(machines, cleaned) {
+  const ids = machines.map((m) => m.id).filter((id) => cleaned.includes(id));
+  return ids.length ? `<p>Already cleaned: ${escape(names(machines, ids))}.</p>` : "";
+}
+
+/**
+ * Turns are the week's plan: a machine, and its people if they are decided. Cleaned are the ids of
+ * the machines that are already cleaned that week, which are not offered.
+ */
+export function planPage({ machines, people, today, weeks }, week, turns, cleaned, { problem, status = 200 } = {}) {
+  const offered = machines.filter((m) => !cleaned.includes(m.id));
+  const rows = offered.map(({ id, name }, i) => {
     const turn = turns.find((t) => t.machine === id);
     return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
 <label class="tick" for="m${i}">${escape(name)}</label>
@@ -296,17 +306,19 @@ export function planPage({ machines, people, today, weeks }, week, turns, { prob
     `${weekPicker(week, today, weeks)}
 <nav>${weekLink(addDays(week, -7), today, "Earlier week")}${weekLink(addDays(week, 7), today, "Later week")}</nav>
 ${problemNote(problem)}
-<p>Tick the machines to clean, then who cleans each one. Leave the people empty if you haven't decided. <a href="/people">Change or add people</a></p>
+${cleanedNote(machines, cleaned)}
+${offered.length ? "" : "<p>There is nothing left to plan for this week.</p>"}
+${offered.length ? `<p>Tick the machines to clean, then who cleans each one. Leave the people empty if you haven't decided. <a href="/people">Change or add people</a></p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
-<input type="hidden" name="shown" value="${escape(machines.map((m) => m.id).join(" "))}">
+<input type="hidden" name="shown" value="${escape(offered.map((m) => m.id).join(" "))}">
 ${rows.join("\n")}
 <button>Save plan</button>
-</form>`,
+</form>` : ""}`,
   );
 }
 
-export function planSavedPage({ machines, people, today }, week, turns) {
+export function planSavedPage({ machines, people, today }, week, turns, cleaned) {
   const items = turns.map((turn) => {
     const machine = machines.find((m) => m.id === turn.machine).name;
     return `<li>${escape(machine)}: ${escape(names(people, peopleOf(turn)) || "nobody decided yet")}</li>`;
@@ -316,7 +328,8 @@ export function planSavedPage({ machines, people, today }, week, turns) {
     200,
     "Plan saved",
     `<p>For ${escape(weekRange(week))}:</p>
-${items.length ? `<ul>${items.join("")}</ul>` : "<p>No machines are planned.</p>"}
+${items.length ? `<ul>${items.join("")}</ul>` : `<p>No ${cleaned.length ? "other " : ""}machines are planned.</p>`}
+${cleanedNote(machines, cleaned)}
 <p>The cleaning page can take a few minutes to show it.</p>
 <nav>${weekLink(week, today, "Change this plan")}${weekLink(addDays(week, 7), today, "Plan the next week")}</nav>`,
   );

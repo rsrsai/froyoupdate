@@ -315,11 +315,32 @@ test("saving a plan replaces only that week and keeps the weeks in order", async
   assert.equal(github.commits.length, 2, "saving the same plan again makes no commit");
 });
 
+test("machines already cleaned that week are not offered, and keep their plan", async (t) => {
+  const week = weekOf(TODAY);
+  const { open, plan, post, schedule } = await setup(t);
+  await plan({ week, machine: ["m1", "m2"] });
+  await post();
+  const { html } = await open(`plan?week=${week}`);
+  assert.match(html, /Already cleaned: One\./);
+  assert.ok(!html.includes('value="m1"') && html.includes('name="shown" value="m2"'));
+  assert.ok((await open(`plan?week=${NEXT}`)).html.includes('value="m1"'), "other weeks still offer it");
+
+  assert.match((await plan({ week, shown: "m2", machine: "m2", "who:m2": "p2" })).html, /Plan saved/);
+  const kept = { machine: "m1", people: ["p1"] };
+  assert.deepEqual(schedule().weeks[week], [kept, { machine: "m2", people: ["p2"] }]);
+  assert.match((await plan({ week, shown: "m2", machine: [] })).html, /No other machines are planned/);
+  assert.deepEqual(schedule().weeks[week], [kept]);
+
+  await post({ machine: "m2" });
+  const done = (await open(`plan?week=${week}`)).html;
+  assert.ok(done.includes("nothing left to plan") && !done.includes("Save plan"));
+});
+
 test("refuses bad plans", async (t) => {
   const { plan, github } = await setup(t);
   const bad = [
     { week: addDays(NEXT, 1) }, { week: addDays(weekOf(TODAY), -7) }, { week: "2999-01-07" }, { week: "__proto__" }, { week: "" },
-    { machine: "nope" }, { "who:m1": "nope" }, { shown: "m1" }, { shown: [] },
+    { machine: "nope" }, { "who:m1": "nope" }, { shown: "m2" }, { shown: [] },
   ];
   for (const fields of bad) assert.equal((await plan(fields)).status, 422, JSON.stringify(fields));
   assert.equal(github.commits.length, 0);
