@@ -1,4 +1,6 @@
-// The HTML that cleaners see.
+// The HTML that cleaners and the planner see.
+
+import { addDays, canPlan, oldestCleaning } from "./record.mjs";
 
 const STYLE = `
 :root { color-scheme: light dark; --bg: light-dark(#fff, #241019); --ink: light-dark(#2b1019, #fbeaf0); --soft: light-dark(#6f4a58, #d3aebc); }
@@ -10,6 +12,8 @@ label { display: grid; gap: .25rem; font-weight: 700; }
 select, input { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--soft); border-radius: 10px; background: var(--bg); color: inherit; font: inherit; }
 button { min-height: 48px; border: 0; border-radius: 24px; background: #ffc94d; color: #2b1019; font: inherit; font-weight: 700; cursor: pointer; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+a { color: inherit; }
+nav { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 .problem { margin: 0 0 1.25rem; padding: 12px 16px; border-radius: 10px; background: #8f123f; color: #fff; }
 `;
 
@@ -51,16 +55,26 @@ function options(items, chosen) {
   ].join("");
 }
 
-export function formPage({ machines, people, startWeek, today }, values, { problem, status = 200 } = {}) {
+function problemNote(problem) {
+  return problem ? `<p class="problem" role="alert">${escape(problem)}</p>` : "";
+}
+
+// The hidden name lets a password manager keep the two codes apart.
+function codeField(account, label) {
+  return `<input name="account" value="${account}" autocomplete="username" hidden>
+<label>${label} <input type="password" name="code" required autocomplete="current-password"></label>`;
+}
+
+export function formPage({ machines, people, today }, values, { problem, status = 200 } = {}) {
   return respond(
     status,
     "Record a cleaning",
-    `${problem ? `<p class="problem" role="alert">${escape(problem)}</p>` : ""}
+    `${problemNote(problem)}
 <form method="post" action="/">
 <label>Machine <select name="machine" required>${options(machines, values.machine)}</select></label>
 <label>Cleaned by <select name="person" required>${options(people, values.person)}</select></label>
-<label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(startWeek)}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>
-<label>Code <input type="password" name="code" required autocomplete="current-password"></label>
+<label>Cleaned on <input type="date" name="cleaned_on" required min="${escape(oldestCleaning(today))}" max="${escape(today)}" value="${escape(values.cleanedOn)}"></label>
+${codeField("cleaner", "Code")}
 <button>Save</button>
 </form>`,
   );
@@ -77,4 +91,48 @@ export function savedPage({ machine, person, cleanedOn }) {
 
 export function messagePage(status, title, message) {
   return respond(status, title, `<p>${escape(message)}</p>`);
+}
+
+function weekLink(week, today, text) {
+  return canPlan(week, today) ? `<a href="/plan?week=${escape(week)}">${escape(text)}</a>` : "<span></span>";
+}
+
+/** Choices are in the form that validatePlan takes. */
+export function planPage({ machines, people, today }, week, choices, { problem, status = 200 } = {}) {
+  const rows = machines.map(({ id, name }) => {
+    const answers = [
+      { id: "", name: "Not this week" },
+      { id: "undecided", name: "Yes, person not decided" },
+      ...people.map((p) => ({ id: `person:${p.id}`, name: p.name })),
+    ].map((a) => `<option value="${escape(a.id)}"${a.id === choices[id] ? " selected" : ""}>${escape(a.name)}</option>`);
+    return `<label>${escape(name)} <select name="machine:${escape(id)}">${answers.join("")}</select></label>`;
+  });
+  return respond(
+    status,
+    `Plan ${week} to ${addDays(week, 6)}`,
+    `<nav>${weekLink(addDays(week, -7), today, "Earlier week")}${weekLink(addDays(week, 7), today, "Later week")}</nav>
+${problemNote(problem)}
+<form method="post" action="/plan">
+<input type="hidden" name="week" value="${escape(week)}">
+${rows.join("\n")}
+${codeField("planner", "Planner code")}
+<button>Save plan</button>
+</form>`,
+  );
+}
+
+export function planSavedPage({ machines, people, today }, week, turns) {
+  const nameOf = (list, id) => list.find((item) => item.id === id).name;
+  const items = turns.map(
+    ({ machine, person }) =>
+      `<li>${escape(nameOf(machines, machine))}: ${person ? escape(nameOf(people, person)) : "person not decided"}</li>`,
+  );
+  return respond(
+    200,
+    "Plan saved",
+    `<p>For ${escape(week)} to ${escape(addDays(week, 6))}:</p>
+${items.length ? `<ul>${items.join("")}</ul>` : "<p>No machines are planned.</p>"}
+<p>The cleaning page can take a few minutes to show it.</p>
+<nav>${weekLink(week, today, "Change this plan")}${weekLink(addDays(week, 7), today, "Plan the next week")}</nav>`,
+  );
 }

@@ -1,9 +1,21 @@
-// A form that records a cleaning as a commit, for people without a GitHub account.
-// The only thing that lets someone record is the shared code, checked before anything is written.
+// Two forms that save to git, for people without a GitHub account:
+//   /      records a cleaning, with the code that the cleaners share
+//   /plan  sets which machines are cleaned in a week and by whom, with the planner's code
+// The codes are the only access check. They are checked before anything is written.
 
 import { readFile, writeFile } from "./github.mjs";
-import { formPage, messagePage, savedPage } from "./page.mjs";
-import { addToWeek, dateIn, isRealDate, Rejection, validate } from "./record.mjs";
+import { formPage, messagePage, planPage, planSavedPage, savedPage } from "./page.mjs";
+import {
+  addToWeek,
+  canPlan,
+  dateIn,
+  isRealDate,
+  Rejection,
+  replaceWeek,
+  validate,
+  validatePlan,
+  weekOf,
+} from "./record.mjs";
 
 const MIN_CODE_LENGTH = 12;
 const ATTEMPTS = 4;
@@ -17,8 +29,8 @@ async function sameText(a, b) {
 }
 
 async function loadLists(env) {
-  const [machines, people, rotation] = await Promise.all(
-    ["machines", "people", "rotation"].map(async (name) => {
+  const [machines, people, schedule] = await Promise.all(
+    ["machines", "people", "schedule"].map(async (name) => {
       const file = await readFile(env, `data/${name}.json`);
       if (!file) throw new Error(`data/${name}.json is missing`);
       return file.json;
@@ -27,17 +39,16 @@ async function loadLists(env) {
   return {
     machines: machines.machines,
     people: people.people,
-    startWeek: rotation.startWeek,
-    today: dateIn(rotation.timezone, new Date()),
+    weeks: schedule.weeks ?? {},
+    today: dateIn(schedule.timezone, new Date()),
   };
 }
 
-async function save(env, record) {
-  const path = `data/cleanings/${record.week}.json`;
-  const message = `Record cleaning of ${record.machine.id} by ${record.person.id} on ${record.cleanedOn}`;
+/** Commits a change to a file. The change gets the current contents, and returns null if there is nothing to do. */
+async function save(env, path, message, change) {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const existing = await readFile(env, path);
-    const text = addToWeek(existing?.json, record);
+    const text = change(existing?.json);
     if (text === null) return;
     if (await writeFile(env, path, { text, sha: existing?.sha, message })) return;
     await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
@@ -45,22 +56,27 @@ async function save(env, record) {
   throw new Error(`Gave up saving ${path} after ${ATTEMPTS} conflicts`);
 }
 
-async function handle(request, env) {
-  const url = new URL(request.url);
-  if (url.pathname !== "/") return messagePage(404, "Not found", "There is nothing at this address.");
-  if (request.method !== "GET" && request.method !== "POST") {
-    return messagePage(405, "Not allowed", "This address only shows and saves the form.");
-  }
-  if (!env.GITHUB_TOKEN || (env.RECORD_CODE ?? "").length < MIN_CODE_LENGTH) {
-    console.error(`Set GITHUB_TOKEN, and a RECORD_CODE of at least ${MIN_CODE_LENGTH} characters.`);
-    return messagePage(500, "Not set up yet", "Recording is not set up yet. Tell whoever runs the page.");
-  }
+function fieldReader(data) {
+  return (name) => {
+    const value = data.get(name);
+    return typeof value === "string" ? value.trim() : "";
+  };
+}
 
-  const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  if (!(await env.LIMITER.limit({ key: visitor })).success) {
-    return messagePage(429, "Too many tries", "Wait a minute, then go back and try again.");
+/** Saves and returns the answer page, or shows the form again with what went wrong. */
+async function submit({ code, expected, attempt, again }) {
+  if (!(await sameText(code, expected.trim()))) {
+    return again({ problem: "That code is not right. Nothing was saved.", status: 403 });
   }
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!(error instanceof Rejection)) throw error;
+    return again({ problem: `${error.message} Nothing was saved.`, status: 422 });
+  }
+}
 
+async function cleaningForm(request, env, url) {
   if (request.method === "GET") {
     const cleanedOn = url.searchParams.get("cleaned_on") ?? "";
     return formPage(await loadLists(env), {
@@ -70,26 +86,90 @@ async function handle(request, env) {
     });
   }
 
-  const data = await request.formData();
-  const field = (name) => {
-    const value = data.get(name);
-    return typeof value === "string" ? value.trim() : "";
-  };
+  const field = fieldReader(await request.formData());
   const form = { machine: field("machine"), person: field("person"), cleanedOn: field("cleaned_on") };
-  const codeIsRight = await sameText(field("code"), env.RECORD_CODE.trim());
   const lists = await loadLists(env);
-  if (!codeIsRight) {
-    return formPage(lists, form, { problem: "That code is not right. Nothing was saved.", status: 403 });
+  return submit({
+    code: field("code"),
+    expected: env.RECORD_CODE,
+    again: (problem) => formPage(lists, form, problem),
+    attempt: async () => {
+      const record = validate(form, lists);
+      await save(
+        env,
+        `data/cleanings/${record.week}.json`,
+        `Record cleaning of ${record.machine.id} by ${record.person.id} on ${record.cleanedOn}`,
+        (existing) => addToWeek(existing, record),
+      );
+      return savedPage(record);
+    },
+  });
+}
+
+async function planForm(request, env, url) {
+  if (request.method === "GET") {
+    const lists = await loadLists(env);
+    const asked = url.searchParams.get("week") ?? "";
+    const week = isRealDate(asked) ? weekOf(asked) : weekOf(lists.today);
+    if (!canPlan(week, lists.today)) {
+      return messagePage(400, "Can't plan that week", "Only this week and the year ahead can be planned.");
+    }
+    const planned = lists.weeks[week] ?? [];
+    const choices = Object.fromEntries(
+      lists.machines.map(({ id }) => {
+        const turn = planned.find((t) => t.machine === id);
+        return [id, !turn ? "" : turn.person ? `person:${turn.person}` : "undecided"];
+      }),
+    );
+    return planPage(lists, week, choices);
   }
 
-  try {
-    const record = validate(form, lists);
-    await save(env, record);
-    return savedPage(record);
-  } catch (error) {
-    if (!(error instanceof Rejection)) throw error;
-    return formPage(lists, form, { problem: `${error.message} Nothing was saved.`, status: 422 });
+  const data = await request.formData();
+  const field = fieldReader(data);
+  const lists = await loadLists(env);
+  const week = isRealDate(field("week")) ? field("week") : weekOf(lists.today);
+  // A machine missing from the form is not "not this week": it was added after the form was opened.
+  const choices = Object.fromEntries(
+    lists.machines.map(({ id }) => [id, data.has(`machine:${id}`) ? field(`machine:${id}`) : undefined]),
+  );
+  return submit({
+    code: field("code"),
+    expected: env.PLAN_CODE,
+    again: (problem) => planPage(lists, week, choices, problem),
+    attempt: async () => {
+      const turns = validatePlan(field("week"), choices, lists);
+      await save(env, "data/schedule.json", `Plan the week of ${week}`, (schedule) => replaceWeek(schedule, week, turns));
+      return planSavedPage(lists, week, turns);
+    },
+  });
+}
+
+const FORMS = {
+  "/": { show: cleaningForm, secret: "RECORD_CODE" },
+  "/plan": { show: planForm, secret: "PLAN_CODE" },
+};
+
+async function handle(request, env) {
+  const url = new URL(request.url);
+  const form = Object.hasOwn(FORMS, url.pathname) ? FORMS[url.pathname] : null;
+  if (!form) return messagePage(404, "Not found", "There is nothing at this address.");
+  if (request.method !== "GET" && request.method !== "POST") {
+    return messagePage(405, "Not allowed", "This address only shows and saves the form.");
   }
+  // The same code for both would let every cleaner change the plan.
+  const code = (env[form.secret] ?? "").trim();
+  if (!env.GITHUB_TOKEN || code.length < MIN_CODE_LENGTH || env.RECORD_CODE?.trim() === env.PLAN_CODE?.trim()) {
+    console.error(
+      `Set GITHUB_TOKEN and ${form.secret}. Codes need at least ${MIN_CODE_LENGTH} characters and must differ from each other.`,
+    );
+    return messagePage(500, "Not set up yet", "This form is not set up yet. Tell whoever runs the page.");
+  }
+
+  const visitor = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!(await env.LIMITER.limit({ key: visitor })).success) {
+    return messagePage(429, "Too many tries", "Wait a minute, then go back and try again.");
+  }
+  return form.show(request, env, url);
 }
 
 export default {
