@@ -1,0 +1,8 @@
+{
+  "placeholder": true,
+  "machines": [
+    { "id": "machine-1", "name": "Placeholder Machine 1" },
+    { "id": "machine-2", "name": "Placeholder Machine 2" },
+    { "id": "machine-3", "name": "Placeholder Machine 3" }
+  ]
+}

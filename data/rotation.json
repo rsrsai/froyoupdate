@@ -1,0 +1,7 @@
+{
+  "placeholder": true,
+  "timezone": "UTC",
+  "startWeek": "2026-12-07",
+  "machineOrder": ["machine-1", "machine-2", "machine-3"],
+  "personOrder": ["person-1", "person-2", "person-3", "person-4"]
+}
