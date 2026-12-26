@@ -409,7 +409,7 @@ function renderNextWeek() {
   const turns = oldestFirst(turnsFor(next), last);
   $("next-range").textContent = weekRange(next);
   $("next-turns").replaceChildren(turnList(turns, last),
-    ...(state.schedule.chosenBy?.[next] === "auto" ? [el("p", { textContent: "Filled in automatically from past cleanings." })] : []),
+    ...(state.schedule.chosenBy?.[next] === "auto" ? [el("p", { textContent: "The machines were filled in automatically from past cleanings." })] : []),
     ...planLinks(next, turns.length ? "Change next week’s plan" : "Plan next week", "plain"));
 }
 

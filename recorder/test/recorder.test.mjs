@@ -354,8 +354,8 @@ test("next week fills itself in, cleaned longest ago first, until someone change
     file(ago(14), untimed("m1", "p1", ago(14)), untimed("m3", "p3", ago(14))),
   ]));
   await fill();
-  // Three machines like this week. m4 was never cleaned, so it goes to those planned for it. p3 has left.
-  const filled = [{ machine: "m4", people: ["p1"] }, { machine: "m3" }, { machine: "m1", people: ["p2"] }];
+  // As many machines as this week, and nobody chosen for them. m4 was never cleaned.
+  const filled = [{ machine: "m4" }, { machine: "m3" }, { machine: "m1" }];
   assert.deepEqual(schedule().weeks[NEXT], filled);
   assert.deepEqual(schedule().chosenBy, { [NEXT]: "auto" });
   const commits = github.commits.length;
@@ -386,13 +386,14 @@ test("next week fills itself in, cleaned longest ago first, until someone change
   assert.equal(github.commits.length, before);
 });
 
-test("saving an automatic plan unchanged keeps it from changing later", async (t) => {
+test("choosing who cleans in an automatic plan keeps it from changing later", async (t) => {
   const { plan, schedule, fill } = await setup(t, {
     "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [weekOf(TODAY)]: [{ machine: "m1", people: ["p1"] }] } }),
   });
   await fill();
   assert.equal(schedule().chosenBy[NEXT], "auto");
-  await plan();
+  assert.match((await plan({ "who:m1": [] })).html, /Still to fill in: who cleans One\./);
+  assert.equal((await plan()).status, 200);
   assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m1", people: ["p1"] }]);
   assert.equal(schedule().chosenBy, undefined);
 });

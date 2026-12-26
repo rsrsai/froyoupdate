@@ -135,7 +135,7 @@ that the page and the reminder always have one.
 
 - It takes as many machines as the latest planned week before it had, starting with those
   cleaned longest ago. A machine without a recent cleaning comes first.
-- Each machine goes to the people who cleaned it last, or else to those last planned for it.
+- Who cleans them is left blank, for the admin to choose on `/plan`.
 - Once the admin saves that week on `/plan`, it is never changed again, even if it was cleared.
 - **Fill in from past cleanings** on `/plan` suggests such a plan for any week, without saving it.
 
