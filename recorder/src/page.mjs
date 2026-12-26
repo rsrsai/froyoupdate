@@ -3,7 +3,7 @@
 import { addDays, canPlan, daysBetween, lacksTimes, oldestCleaning, oldestFirst, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
 
 /** The public cleaning page, which links to these forms. */
-const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
+const CLEANING_PAGE = "https://froyocrew.com/";
 
 /** Signs out of this service. Cloudflare Access answers at this address, not the recorder. */
 const SIGN_OUT = "/cdn-cgi/access/logout";

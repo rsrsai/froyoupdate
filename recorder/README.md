@@ -55,6 +55,20 @@ to `recorder/*, wrangler.toml`.
 If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the repository, then
 `npx wrangler@4 secret put <name>` for each secret.
 
+## The addresses
+
+| Address | Shows | Set in |
+| --- | --- | --- |
+| `froyocrew.com` | The main page | GitHub, **Settings**, **Pages**, and the `CNAME` file here |
+| `forms.froyocrew.com` | These forms | Cloudflare, the service's **Domains** tab |
+
+The domain's DNS records are in Cloudflare. The ones for `froyocrew.com` and `www` point to
+`rsrsai.github.io` and stay **DNS only**, so that GitHub can renew the certificate.
+
+A new address for the forms must first be added as a public hostname to the application under
+**Turn on sign-in**. Without that, every page there says "Sign-in needed". The old
+`workers.dev` address still works.
+
 ## Turn on sign-in
 
 1. **Start Zero Trust.** In the [Cloudflare dashboard](https://dash.cloudflare.com/),

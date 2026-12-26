@@ -428,7 +428,7 @@ test("a plan keeps another week that was planned at the same moment", async (t) 
 test("every page leads back to the cleaning page", async (t) => {
   const { open, post, plan } = await setup(t);
   const pages = [await open(""), await open("plan"), await post(), await plan(), await post({}, { as: null }), await open("nothing")];
-  for (const { html } of pages) assert.match(html, /<a href="https:\/\/rsrsai\.github\.io\/froyoupdate\/">/);
+  for (const { html } of pages) assert.match(html, /<a href="https:\/\/froyocrew\.com\/">/);
 });
 
 const PLACEHOLDERS = {
