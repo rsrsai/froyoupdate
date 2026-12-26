@@ -176,29 +176,25 @@ export function plannableWeeks(today) {
   return weeks;
 }
 
-/** Checks a submitted plan: for each machine to clean, the ids of the people. */
-export function validatePlan(week, turns, { machines, people, today }) {
+/** Checks a submitted plan: the machines to clean. Anyone can clean them, so it names no people. */
+export function validatePlan(week, turns, { machines, today }) {
   if (!isRealDate(week) || weekOf(week) !== week || !canPlan(week, today)) {
     throw new Rejection("That week can't be planned. Choose this week or a later one.");
   }
-  const undecided = turns.filter((turn) => !turn.people.length).map((turn) => machines.find((m) => m.id === turn.machine)?.name);
-  if (undecided.some(Boolean)) throw new Rejection(`Still to fill in: who cleans ${undecided.filter(Boolean).join(", ")}.`);
   return turns.map((turn) => {
     if (!machines.some((m) => m.id === turn.machine)) throw new Rejection("Choose machines from the list.");
-    if (turn.people.some((id) => !people.some((p) => p.id === id))) {
-      throw new Rejection("Choose people from the list.");
-    }
-    return { machine: turn.machine, people: [...new Set(turn.people)] };
+    return { machine: turn.machine };
   });
 }
 
 /**
  * A week's plan after a save. Machines that the form didn't show, such as those already cleaned,
- * keep what was planned for them. In the order of the machines.
+ * keep what was planned for them. So do people in an older plan. In the order of the machines.
  */
 export function withUnshown(current, turns, shown, machines) {
   const place = (turn) => machines.findIndex((m) => m.id === turn.machine);
-  return [...current.filter((turn) => !shown.includes(turn.machine)), ...turns].sort((a, b) => place(a) - place(b));
+  const planned = turns.map((turn) => current.find((earlier) => earlier.machine === turn.machine) ?? turn);
+  return [...current.filter((turn) => !shown.includes(turn.machine)), ...planned].sort((a, b) => place(a) - place(b));
 }
 
 /** The latest cleaning of each machine, by the machine's id, from the files of some weeks. */
@@ -222,7 +218,7 @@ export function daysBetween(from, to) {
 
 /**
  * A plan for a week from the weeks before it: as many machines as the latest planned week had,
- * the ones cleaned longest ago first. Who cleans them is left for the admin to choose.
+ * the ones cleaned longest ago first. Anyone can clean them.
  * Machines already cleaned that week count, but are left out.
  */
 export function suggestPlan(weeks, week, machines, last, cleaned = []) {

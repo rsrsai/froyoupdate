@@ -257,6 +257,8 @@ const RECORDER_URL = "https://forms.froyocrew.com";
 // The recording service refuses cleanings older than this.
 const RECORD_WITHIN_DAYS = 90;
 const WEEKS_PER_PAGE = 8;
+// From this week on, anyone can clean any machine, so the people in a plan are not shown.
+const ANYONE_CLEANS_FROM = "2026-12-28";
 
 const $ = (id) => document.getElementById(id);
 let state;
@@ -304,8 +306,10 @@ const weekRange = (week) => `${formatDate(week)} to ${formatDate(addDays(week, 6
 const machineName = (id) => state.machines.get(id) ?? id;
 const peopleList = new Intl.ListFormat("en", { type: "conjunction" });
 const names = (people) => peopleList.format(people.map((id) => state.people.get(id) ?? id));
-const planNames = (people) => names(people) || "Nobody assigned yet";
-const turnsFor = (week) => state.schedule.weeks[week] ?? [];
+const turnsFor = (week) => {
+  const turns = state.schedule.weeks[week] ?? [];
+  return week < ANYONE_CLEANS_FROM ? turns : turns.map(({ machine }) => ({ machine }));
+};
 const formatTime = (time) => new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 // The times of a cleaning and who last saved it, as far as they were recorded.
 const details = (cleaning) => [timesOf(cleaning, formatTime), cleaning.updatedBy && `Updated by ${names([cleaning.updatedBy])}`]
@@ -356,15 +360,16 @@ function renderCalendar() {
   $("current-week").disabled = week === state.week;
   $("following-week").disabled = week >= lastWeek();
 
-  let heading = "To clean on any day this week";
+  let heading = "To clean on any day this week, longest since cleaned first";
   if (week < state.week) heading = "Planned but not recorded";
-  if (week > state.week) heading = "To clean on any day that week";
+  if (week > state.week) heading = "To clean on any day that week, longest since cleaned first";
   if (record?.error) heading = "The record for this week could not be loaded. Reload the page to try again.";
   else if (!turns.length) heading = "Nothing planned";
   else if (!waiting.length) heading = "Every planned machine is cleaned";
   $("waiting-title").textContent = heading;
-  $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry) =>
-    el("li", {}, machineLabel(entry.machine, agoText(today, last[entry.machine])), el("span", { textContent: planNames(entry.people) }), ...markButton(entry, week))));
+  $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry, i) =>
+    el("li", {}, machineLabel(entry.machine, agoText(today, last[entry.machine]), week < state.week ? null : i + 1),
+      ...(entry.people.length ? [el("span", { textContent: names(entry.people) })] : []), ...markButton(entry, week))));
   $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")),
     ...(RECORDER_URL ? [link(peopleLink(RECORDER_URL), "Change people", "plain")] : []));
 
@@ -395,24 +400,24 @@ async function showWeek(week) {
   renderCalendar();
 }
 
-// A machine's name with a badge that says how long ago it was cleaned.
-const machineLabel = (id, text) =>
-  el("span", { className: "machine" }, el("strong", { textContent: machineName(id) }), el("span", { className: "age", textContent: text }));
+// A machine's name with a badge that says how long ago it was cleaned, and its place in the order to clean.
+const machineLabel = (id, text, place) =>
+  el("span", { className: "machine" }, el("strong", { textContent: `${place ? `${place}. ` : ""}${machineName(id)}` }), el("span", { className: "age", textContent: text }));
 const lastDates = () => lastCleanedDates([...state.records.values()].flatMap((record) => record?.cleanings ?? []));
 
 function turnList(turns, last) {
   if (!turns.length) return el("p", { className: "undecided", textContent: "Not decided yet" });
-  return el("ul", { className: "turns" }, ...turns.map((turn) =>
-    el("li", {}, machineLabel(turn.machine, agoText(state.today, last[turn.machine])), ` ${planNames(peopleOf(turn))}`)));
+  return el("ul", { className: "turns" }, ...oldestFirst(turns, last).map((turn, i) =>
+    el("li", {}, machineLabel(turn.machine, agoText(state.today, last[turn.machine]), i + 1))));
 }
 
 function renderNextWeek() {
   const next = addDays(state.week, 7);
   const last = lastDates();
-  const turns = oldestFirst(turnsFor(next), last);
+  const turns = turnsFor(next);
   $("next-range").textContent = weekRange(next);
   $("next-turns").replaceChildren(turnList(turns, last),
-    ...(state.schedule.chosenBy?.[next] === "auto" ? [el("p", { textContent: "The machines were filled in automatically from past cleanings." })] : []),
+    ...(turns.length ? [el("p", { textContent: "Longest since cleaned first. Anyone can clean them." })] : []),
     ...planLinks(next, turns.length ? "Change next week’s plan" : "Plan next week", "plain"));
 }
 

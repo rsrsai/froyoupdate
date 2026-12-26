@@ -143,7 +143,8 @@ stay signed in until then, unless you also revoke their session there.
   can correct or remove a record of any age with the edit form. Git keeps the old version.
 - A plan can be saved for this week and the year ahead. Saving replaces that week's
   plan and leaves the other weeks alone. Machines already cleaned that week are not offered,
-  and keep what was planned for them. Each machine in a plan needs at least one person.
+  and keep what was planned for them. A plan names no people, because
+  anyone can clean. An older plan keeps the people it had, but nothing shows them.
 - Names are initials or a first name, up to 20 characters, without contact details.
   The admin can change them, add people, and clear a name to stop offering it. A
   changed name also shows on saved plans and cleanings.
@@ -161,7 +162,7 @@ that the page and the reminder always have one.
 
 - It takes as many machines as the latest planned week before it had, starting with those
   cleaned longest ago. A machine without a recent cleaning comes first.
-- Who cleans them is left blank, for the admin to choose on `/plan`.
+- It names no people. Anyone can clean a machine and record it.
 - Once the admin saves that week on `/plan`, it is never changed again, even if it was cleared.
 - **Fill in from past cleanings** on `/plan` suggests such a plan for any week, without saving it.
 
