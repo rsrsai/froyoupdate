@@ -33,8 +33,7 @@ for (const input of document.querySelectorAll("input[type=time]")) {
 }
 function checkBoxes() {
   for (const group of document.querySelectorAll("fieldset[data-needs]")) {
-    const machine = group.parentElement.querySelector(":scope > input[type=checkbox]");
-    const needed = machine ? machine.checked : !group.form.elements.new_person.value.trim();
+    const needed = !group.form.elements.new_person.value.trim();
     const boxes = [...group.querySelectorAll("input")];
     boxes[0]?.setCustomValidity(needed && !boxes.some((box) => box.checked) ? group.dataset.needs : "");
   }
@@ -68,8 +67,6 @@ legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .tick { display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: 8px 12px; border: 1px solid var(--soft); border-radius: 10px; font-weight: 400; cursor: pointer; }
 .tick input { flex: none; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
 .machine > .tick { font-weight: 700; }
-.machine > .who { margin: .5rem 0 0 1.5rem; }
-.machine > input:not(:checked) ~ .who { display: none; }
 .machine { position: relative; }
 .machine > input { position: absolute; left: 12px; top: 14px; width: 20px; min-height: 20px; margin: 0; accent-color: #b3174f; }
 .machine > input + .tick { padding-left: 44px; }
@@ -310,17 +307,16 @@ function cleanedNote(machines, cleaned) {
 }
 
 /**
- * Turns are the week's plan: a machine, and its people if they are decided. Cleaned are the ids of
+ * Turns are the machines planned for the week. Cleaned are the ids of
  * the machines that are already cleaned that week, which are not offered. Last has the latest
  * cleaning of each machine. Filled says that the turns are a suggestion that isn't saved.
  */
-export function planPage({ machines, people, today, weeks }, week, turns, { cleaned, last, filled }, { problem, status = 200 } = {}) {
+export function planPage({ machines, today, weeks }, week, turns, { cleaned, last, filled }, { problem, status = 200 } = {}) {
   const offered = oldestFirst(machines, last).filter((m) => !cleaned.includes(m.id));
   const rows = offered.map(({ id, name }, i) => {
-    const turn = turns.find((t) => t.machine === id);
-    return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
-<label class="tick" for="m${i}"><span>${escape(name)} <span class="age">${lastCleaned(last[id], today)}</span></span></label>
-<fieldset class="who" data-needs="Tick who cleans ${escape(name)}."><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
+    const planned = turns.some((turn) => turn.machine === id);
+    return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${planned ? " checked" : ""}>
+<label class="tick" for="m${i}"><span>${escape(name)} <span class="age">${lastCleaned(last[id], today)}</span></span></label></div>`;
   });
   return respond(
     "/plan",
@@ -331,8 +327,8 @@ export function planPage({ machines, people, today, weeks }, week, turns, { clea
 ${problemNote(problem)}
 ${cleanedNote(machines, cleaned)}
 ${offered.length ? "" : "<p>There is nothing left to plan for this week.</p>"}
-${offered.length ? `<p>Tick the machines to clean, then who cleans each one. <a href="/people">Change or add people</a></p>
-<p>${filled ? "The machines are filled in from past cleanings and not saved yet. Choose who cleans them, then save." : `<a href="/plan?week=${escape(week)}&amp;fill=1">Fill in from past cleanings</a>`}</p>
+${offered.length ? `<p>Tick the machines to clean. Anyone can clean them. The one cleaned longest ago comes first.</p>
+<p>${filled ? "The machines are filled in from past cleanings and not saved yet. Change what you like, then save." : `<a href="/plan?week=${escape(week)}&amp;fill=1">Fill in from past cleanings</a>`}</p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
 <input type="hidden" name="shown" value="${escape(offered.map((m) => m.id).join(" "))}">
@@ -342,10 +338,10 @@ ${rows.join("\n")}
   );
 }
 
-export function planSavedPage({ machines, people, today }, week, turns, cleaned) {
+export function planSavedPage({ machines, today }, week, turns, cleaned) {
   const items = turns.map((turn) => {
     const machine = machines.find((m) => m.id === turn.machine).name;
-    return `<li>${escape(machine)}: ${escape(names(people, peopleOf(turn)) || "nobody decided yet")}</li>`;
+    return `<li>${escape(machine)}</li>`;
   });
   return respond(
     "/plan",

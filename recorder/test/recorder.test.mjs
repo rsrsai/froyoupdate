@@ -67,7 +67,7 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
         {
           ...who,
           method: "POST",
-          body: encode({ week: NEXT, shown: "m1 m2", machine: "m1", "who:m1": "p1", ...fields }),
+          body: encode({ week: NEXT, shown: "m1 m2", machine: "m1", ...fields }),
         },
         "plan",
       ),
@@ -221,7 +221,7 @@ test("a form sent from another site saves nothing", async (t) => {
 test("no email address reaches the public repository", async (t) => {
   const { post, plan, github } = await setup(t);
   await post({}, { as: USER });
-  await plan();
+  await plan({ machine: "m2" });
   assert.equal(github.commits.length, 2);
   assert.ok(!JSON.stringify([...github.files, ...github.commits]).includes("@example.com"));
 });
@@ -311,10 +311,10 @@ test("the plan form offers every week, starting with this one", async (t) => {
 test("saving a plan replaces only that week and keeps the weeks in order", async (t) => {
   const { plan, schedule, github } = await setup(t);
   const later = addDays(NEXT, 7);
-  assert.equal((await plan({ week: later, machine: ["m1", "m2"], "who:m1": ["p1", "p2"], "who:m2": "p2" })).status, 200);
+  assert.equal((await plan({ week: later, machine: ["m1", "m2"] })).status, 200);
   assert.deepEqual(schedule(), {
     timezone: "UTC",
-    weeks: { [weekOf(TODAY)]: [], [NEXT]: [{ machine: "m1" }], [later]: [{ machine: "m1", people: ["p1", "p2"] }, { machine: "m2", people: ["p2"] }] },
+    weeks: { [weekOf(TODAY)]: [], [NEXT]: [{ machine: "m1" }], [later]: [{ machine: "m1" }, { machine: "m2" }] },
   });
   assert.deepEqual(Object.keys(schedule().weeks), [weekOf(TODAY), NEXT, later]);
   await plan({ week: later, machine: [] });
@@ -325,17 +325,18 @@ test("saving a plan replaces only that week and keeps the weeks in order", async
 
 test("machines already cleaned that week are not offered, and keep their plan", async (t) => {
   const week = weekOf(TODAY);
-  const { open, plan, post, schedule } = await setup(t);
-  await plan({ week, machine: ["m1", "m2"], "who:m2": "p1" });
+  const kept = { machine: "m1", people: ["p1"] };
+  const { open, plan, post, schedule } = await setup(t, {
+    "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [week]: [kept] } }),
+  });
   await post();
   const { html } = await open(`plan?week=${week}`);
   assert.match(html, /Already cleaned: One\./);
   assert.ok(!html.includes('value="m1"') && html.includes('name="shown" value="m2"'));
   assert.ok((await open(`plan?week=${NEXT}`)).html.includes('value="m1"'), "other weeks still offer it");
 
-  assert.match((await plan({ week, shown: "m2", machine: "m2", "who:m2": "p2" })).html, /Plan saved/);
-  const kept = { machine: "m1", people: ["p1"] };
-  assert.deepEqual(schedule().weeks[week], [kept, { machine: "m2", people: ["p2"] }]);
+  assert.match((await plan({ week, shown: "m2", machine: "m2" })).html, /Plan saved/);
+  assert.deepEqual(schedule().weeks[week], [kept, { machine: "m2" }]);
   assert.match((await plan({ week, shown: "m2", machine: [] })).html, /No other machines are planned/);
   assert.deepEqual(schedule().weeks[week], [kept]);
 
@@ -356,7 +357,7 @@ test("next week fills itself in, cleaned longest ago first, until someone change
     file(ago(14), untimed("m1", "p1", ago(14)), untimed("m3", "p3", ago(14))),
   ]));
   await fill();
-  // As many machines as this week, and nobody chosen for them. m4 was never cleaned.
+  // As many machines as this week, and no people. m4 was never cleaned.
   const filled = [{ machine: "m4" }, { machine: "m3" }, { machine: "m1" }];
   assert.deepEqual(schedule().weeks[NEXT], filled);
   assert.deepEqual(schedule().chosenBy, { [NEXT]: "auto" });
@@ -373,11 +374,11 @@ test("next week fills itself in, cleaned longest ago first, until someone change
   assert.match(html, /Cleaned today/);
 
   const shown = "m1 m2 m3 m4";
-  assert.equal((await plan({ shown, machine: "m2", "who:m2": "p1" })).status, 200);
+  assert.equal((await plan({ shown, machine: "m2" })).status, 200);
   assert.equal(schedule().chosenBy, undefined);
   await edit(saved().cleanings[0], { action: "remove" });
   await fill();
-  assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m2", people: ["p1"] }], "a plan chosen by hand stays");
+  assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m2" }], "a plan chosen by hand stays");
   await plan({ shown, machine: [] });
   await fill();
   assert.deepEqual(schedule().weeks[NEXT], [], "a cleared week stays empty");
@@ -389,15 +390,14 @@ test("next week fills itself in, cleaned longest ago first, until someone change
   assert.equal(github.commits.length, before);
 });
 
-test("choosing who cleans in an automatic plan keeps it from changing later", async (t) => {
+test("saving an automatic plan by hand keeps it from changing later", async (t) => {
   const { plan, schedule, fill } = await setup(t, {
     "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [weekOf(TODAY)]: [{ machine: "m1", people: ["p1"] }] } }),
   });
   await fill();
   assert.equal(schedule().chosenBy[NEXT], "auto");
-  assert.match((await plan({ "who:m1": [] })).html, /Still to fill in: who cleans One\./);
   assert.equal((await plan()).status, 200);
-  assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m1", people: ["p1"] }]);
+  assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m1" }]);
   assert.equal(schedule().chosenBy, undefined);
 });
 
@@ -413,7 +413,7 @@ test("refuses bad plans", async (t) => {
   const { plan, github } = await setup(t);
   const bad = [
     { week: addDays(NEXT, 1) }, { week: addDays(weekOf(TODAY), -7) }, { week: "2999-01-07" }, { week: "__proto__" }, { week: "" },
-    { machine: "nope" }, { "who:m1": "nope" }, { shown: "m2" }, { shown: [] },
+    { machine: "nope" }, { shown: "m2" }, { shown: [] },
   ];
   for (const fields of bad) assert.equal((await plan(fields)).status, 422, JSON.stringify(fields));
   assert.equal(github.commits.length, 0);
@@ -423,8 +423,8 @@ test("a plan keeps another week that was planned at the same moment", async (t) 
   const { plan, schedule, github } = await setup(t);
   const other = { timezone: "UTC", weeks: { [weekOf(TODAY)]: [{ machine: "m2" }] } };
   github.beforeWrite = () => github.files.set("data/schedule.json", JSON.stringify(other));
-  assert.equal((await plan()).status, 200);
-  assert.deepEqual(schedule().weeks, { ...other.weeks, [NEXT]: [{ machine: "m1", people: ["p1"] }] });
+  assert.equal((await plan({ machine: ["m1", "m2"] })).status, 200);
+  assert.deepEqual(schedule().weeks, { ...other.weeks, [NEXT]: [{ machine: "m1" }, { machine: "m2" }] });
 });
 
 test("every page leads back to the cleaning page", async (t) => {
@@ -511,19 +511,20 @@ test("initials replace placeholders, keep the id, and new people get a new id", 
       { id: "person-3", name: "J. K" },
     ],
   });
-  for (const path of ["", "plan", "people"]) {
+  for (const path of ["", "people"]) {
     const { html } = await open(path);
     assert.ok(html.includes("RB") && !html.includes("Placeholder Person 2"), path);
   }
 });
 
-test("a plan keeps someone who is no longer offered", async (t) => {
-  const { people, open } = await setup(t, {
-    ...PLACEHOLDERS,
-    "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [NEXT]: [{ machine: "m1", person: "person-2" }] } }),
+test("a plan asks for no people, and keeps the ones it had", async (t) => {
+  const before = { machine: "m1", people: ["p2"] };
+  const { plan, open, schedule } = await setup(t, {
+    "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [NEXT]: [before] } }),
   });
-  await people({ "name:person-2": "" });
-  assert.match((await open(`plan?week=${NEXT}`)).html, /value="person-2" checked/);
+  assert.ok(!(await open(`plan?week=${NEXT}`)).html.includes('value="p2"'));
+  assert.equal((await plan({ machine: ["m1", "m2"] })).status, 200);
+  assert.deepEqual(schedule().weeks[NEXT], [before, { machine: "m2" }]);
 });
 
 test("refuses bad names", async (t) => {
@@ -599,7 +600,6 @@ test("the forms say everything that is still missing, and keep what was filled i
   assert.match(one.html, /Still to fill in: the end time\./);
   assert.match(one.html, /value="m2" selected/);
   assert.match(one.html, /name="started_at"[^>]* required value="09:00"/);
-  assert.match((await plan({ "who:m1": [] })).html, /Still to fill in: who cleans One\./);
   assert.match((await plan({ week: addDays(NEXT, 7), machine: [] })).html, /Tick at least one machine\./);
   assert.equal(github.commits.length, 0);
 

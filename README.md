@@ -16,7 +16,7 @@ in this repository as JSON files, so git keeps the history of every change.
 | --- | --- |
 | `data/machines.json` | The machines |
 | `data/people.json` | The people who clean |
-| `data/schedule.json` | Which machines are planned for each week, and who cleans them |
+| `data/schedule.json` | Which machines are planned for each week |
 | `data/cleanings/<week>.json` | What was actually cleaned that week |
 
 A **week** runs Monday to Sunday and is named by the date of its Monday, as
@@ -47,14 +47,15 @@ them in these lists, so that old records still show a name.
 
 ### Schedule
 
-The schedule is filled in by hand. Nothing is assigned automatically.
+The recorder fills in next week, machines cleaned longest ago first, and the admin can change any
+week on its plan form. The file can also be edited by hand.
 
 ```json
 {
   "timezone": "America/New_York",
   "weeks": {
     "2026-12-28": [
-      { "machine": "machine-1", "people": ["person-1", "person-2"] },
+      { "machine": "machine-1" },
       { "machine": "machine-2" }
     ],
     "2027-01-04": []
@@ -66,7 +67,8 @@ To plan a week, find its Monday in `data/schedule.json` and add one entry for
 each machine to clean that week. This example is not the real schedule.
 
 - A week can have any number of machines, each listed once.
-- `people` lists who cleans that machine. Leave it out until you know.
+- `people` listed who cleans that machine. Since the week of 2026-12-28 anyone can, so plans
+  leave it out, and the page doesn't show it from that week on.
 - Older entries hold one `"person"` instead of `people`. Both work.
 - An empty list, or a week that is not in the file, means nothing is decided yet.
 - To plan further ahead, add more Mondays.

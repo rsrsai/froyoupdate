@@ -1,7 +1,7 @@
 // Four forms that save to git, for people without a GitHub account:
 //   /      records a cleaning, for everyone who can sign in
 //   /edit  lists the recorded cleanings, and corrects or removes one, for the admin
-//   /plan  sets which machines are cleaned in a week and by whom, for the admin
+//   /plan  sets which machines are cleaned in a week, for the admin
 //   /people  changes the names of the people who clean, for the admin
 // It also fills in next week's plan from past cleanings, every night and after each saved cleaning.
 //
@@ -301,10 +301,9 @@ async function planForm(request, env, url, lists) {
   const data = await request.formData();
   const field = fieldReader(data);
   const week = isRealDate(field("week")) ? field("week") : weekOf(lists.today);
-  // People ticked under a machine that is not ticked are hidden on the form, so they don't count.
   const shown = field("shown").split(" ").filter(Boolean);
   const ticked = data.getAll("machine").map(String);
-  const turns = [...new Set(ticked)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
+  const turns = [...new Set(ticked)].map((machine) => ({ machine }));
   const [cleaned, last] = await Promise.all([cleanedIn(env, week, lists.today), readLastCleanings(env)]);
   return submit({
     again: (problem) => planPage(lists, week, turns, { cleaned, last }, problem),
