@@ -59,11 +59,14 @@ If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the reposito
 
 | Address | Shows | Set in |
 | --- | --- | --- |
-| `froyocrew.com` | The main page | GitHub, **Settings**, **Pages**, and the `CNAME` file here |
-| `forms.froyocrew.com` | These forms | Cloudflare, the service's **Domains** tab |
+| `froyocrew.com` | The main page | Cloudflare, the `froyo-page` service's **Domains** tab |
+| `forms.froyocrew.com` | These forms | Cloudflare, the `froyo-recorder` service's **Domains** tab |
 
-The domain's DNS records are in Cloudflare. The ones for `froyocrew.com` and `www` point to
-`rsrsai.github.io` and stay **DNS only**, so that GitHub can renew the certificate.
+The main page has its own service, so that it stays up if the forms break. Its settings are in
+`page/wrangler.toml`, and its deploy command is `npx wrangler deploy -c page/wrangler.toml`.
+`.assetsignore` lists what it publishes: only `index.html` and `data/`. Cloudflare deploys it again
+whenever `main` changes. GitHub Pages stays on, with `froyocrew.com` as its custom domain, only
+so that the old `github.io` address leads here.
 
 A new address for the forms must first be added as a public hostname to the application under
 **Turn on sign-in**. Without that, every page there says "Sign-in needed".

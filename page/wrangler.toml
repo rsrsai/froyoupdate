@@ -1,0 +1,9 @@
+# Settings for the main page at froyocrew.com, which Cloudflare serves as plain files.
+# The forms are a separate service, set up in the wrangler.toml at the top of the repository.
+# See "The addresses" in recorder/README.md.
+name = "froyo-page"
+compatibility_date = "2026-12-01"
+
+# Only index.html and data/ are published. The .assetsignore file at the top leaves out the rest.
+[assets]
+directory = ".."
