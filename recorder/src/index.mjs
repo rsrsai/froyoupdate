@@ -138,7 +138,7 @@ async function withNewPerson(env, lists, entry, newPerson, check) {
 async function cleaningForm(request, env, url, lists, user) {
   if (request.method === "GET") {
     const cleanedOn = url.searchParams.get("cleaned_on") ?? "";
-    return formPage(lists, {
+    return formPage({ ...lists, last: await readLastCleanings(env) }, {
       machine: url.searchParams.get("machine") ?? "",
       people: url.searchParams.getAll("person"),
       cleanedOn: isRealDate(cleanedOn) ? cleanedOn : "",
@@ -148,7 +148,7 @@ async function cleaningForm(request, env, url, lists, user) {
 
   const form = readCleaning(await request.formData());
   return submit({
-    again: (problem) => formPage(lists, form, problem),
+    again: async (problem) => formPage({ ...lists, last: await readLastCleanings(env) }, form, problem),
     attempt: async () => {
       const checked = signed(validateCleaning(form, lists), user);
       const path = weekFile(weekOf(checked.cleanedOn));

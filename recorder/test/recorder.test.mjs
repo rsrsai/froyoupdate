@@ -366,7 +366,8 @@ test("next week fills itself in, cleaned longest ago first, until someone change
   assert.deepEqual(schedule().weeks[NEXT].map((turn) => turn.machine), ["m3", "m1", "m2"], "updated after a cleaning");
   const { html } = await open(`plan?week=${NEXT}`);
   assert.deepEqual([...html.matchAll(/name="machine" value="(m\d)"/g)].map((m) => m[1]), ["m3", "m1", "m2", "m4"]);
-  assert.match(html, /Last cleaned \d+ days ago/);
+  assert.match(html, /Cleaned \d+ days ago/);
+  assert.match((await open("")).html, /<option value="m1">m1 \(Cleaned \d+ days ago\)<.*>m4 \(Cleaned today\)</s);
   assert.match(html, /Cleaned today/);
 
   const shown = "m1 m2 m3 m4";
