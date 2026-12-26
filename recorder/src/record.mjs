@@ -222,21 +222,16 @@ export function daysBetween(from, to) {
 
 /**
  * A plan for a week from the weeks before it: as many machines as the latest planned week had,
- * the ones cleaned longest ago first. Each goes to the people who cleaned it last, or else to
- * those last planned for it. Machines already cleaned that week count, but are left out.
+ * the ones cleaned longest ago first. Who cleans them is left for the admin to choose.
+ * Machines already cleaned that week count, but are left out.
  */
-export function suggestPlan(weeks, week, { machines, people }, last, cleaned = []) {
+export function suggestPlan(weeks, week, machines, last, cleaned = []) {
   const earlier = Object.keys(weeks).filter((w) => w < week && weeks[w].length).sort().reverse();
   const count = earlier.length ? weeks[earlier[0]].length : machines.length;
-  const offered = people.filter((p) => !p.hidden).map((p) => p.id);
-  const peopleFor = (id) =>
-    [last[id], ...earlier.map((w) => weeks[w].find((turn) => turn.machine === id))]
-      .map((entry) => (entry ? peopleOf(entry).filter((person) => offered.includes(person)) : []))
-      .find((ids) => ids.length);
   return oldestFirst(machines, last)
     .filter(({ id }) => !cleaned.includes(id))
     .slice(0, Math.max(0, count - cleaned.length))
-    .map(({ id }) => ({ machine: id, ...(peopleFor(id) && { people: peopleFor(id) }) }));
+    .map(({ id }) => ({ machine: id }));
 }
 
 /** Who chose a week's plan: "auto", "hand", or null if there is none. A week cleared by hand stays empty. */
@@ -245,9 +240,9 @@ function chosenBy(schedule, week) {
 }
 
 /** Like replaceWeek, with the suggested plan. Null as well if someone chose that week's plan by hand. */
-export function fillWeek(schedule, week, lists, last) {
+export function fillWeek(schedule, week, machines, last) {
   if (chosenBy(schedule, week) === "hand") return null;
-  return replaceWeek(schedule, week, suggestPlan(schedule.weeks ?? {}, week, lists, last), "auto");
+  return replaceWeek(schedule, week, suggestPlan(schedule.weeks ?? {}, week, machines, last), "auto");
 }
 
 /** The new contents of data/schedule.json with one week replaced, or null if nothing changes. */

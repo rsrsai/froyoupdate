@@ -330,7 +330,7 @@ ${problemNote(problem)}
 ${cleanedNote(machines, cleaned)}
 ${offered.length ? "" : "<p>There is nothing left to plan for this week.</p>"}
 ${offered.length ? `<p>Tick the machines to clean, then who cleans each one. <a href="/people">Change or add people</a></p>
-<p>${filled ? "This is filled in from past cleanings and not saved yet. Change what you like, then save." : `<a href="/plan?week=${escape(week)}&amp;fill=1">Fill in from past cleanings</a>`}</p>
+<p>${filled ? "The machines are filled in from past cleanings and not saved yet. Choose who cleans them, then save." : `<a href="/plan?week=${escape(week)}&amp;fill=1">Fill in from past cleanings</a>`}</p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
 <input type="hidden" name="shown" value="${escape(offered.map((m) => m.id).join(" "))}">

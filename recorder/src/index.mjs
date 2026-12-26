@@ -195,7 +195,7 @@ async function fillNextWeek(env) {
   const [lists, last] = await Promise.all([loadLists(env), readLastCleanings(env)]);
   const week = addDays(weekOf(lists.today), 7);
   await save(env, "data/schedule.json", `Fill in the week of ${week} from past cleanings`, (file) =>
-    fillWeek(file, week, lists, last),
+    fillWeek(file, week, lists.machines, last),
   );
 }
 
@@ -291,7 +291,7 @@ async function planForm(request, env, url, lists) {
     }
     const [cleaned, last] = await Promise.all([cleanedIn(env, week, lists.today), readLastCleanings(env)]);
     const filled = url.searchParams.has("fill");
-    const turns = filled ? suggestPlan(lists.weeks, week, lists, last, cleaned) : (lists.weeks[week] ?? []);
+    const turns = filled ? suggestPlan(lists.weeks, week, lists.machines, last, cleaned) : (lists.weeks[week] ?? []);
     return planPage(lists, week, turns, { cleaned, last, filled });
   }
 
