@@ -128,6 +128,17 @@ stay signed in until then, unless you also revoke their session there.
 The token can change any file in the repository except workflows, so it stays in
 Cloudflare as a secret and is never sent to the browser.
 
+## Next week's plan
+
+The service fills in next week's plan every night, and again after each saved cleaning, so
+that the page and the reminder always have one.
+
+- It takes as many machines as the latest planned week before it had, starting with those
+  cleaned longest ago. A machine without a recent cleaning comes first.
+- Each machine goes to the people who cleaned it last, or else to those last planned for it.
+- Once the admin saves that week on `/plan`, it is never changed again, even if it was cleared.
+- **Fill in from past cleanings** on `/plan` suggests such a plan for any week, without saving it.
+
 ## The links
 
 ```text

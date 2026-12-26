@@ -70,6 +70,9 @@ each machine to clean that week. This example is not the real schedule.
 - Older entries hold one `"person"` instead of `people`. Both work.
 - An empty list, or a week that is not in the file, means nothing is decided yet.
 - To plan further ahead, add more Mondays.
+- The recorder fills in next week by itself from past cleanings, and keeps it up to date until
+  someone changes it. `chosenBy` marks such a week as `"auto"`, and a week that was cleared on
+  purpose as `"hand"`. A plan without a mark was chosen by hand and is never changed.
 
 ### Cleanings
 

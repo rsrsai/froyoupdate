@@ -1,6 +1,6 @@
 // The HTML that users and the admin see.
 
-import { addDays, canPlan, lacksTimes, oldestCleaning, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
+import { addDays, canPlan, daysBetween, lacksTimes, oldestCleaning, oldestFirst, plannableWeeks, peopleOf, weekOf } from "./record.mjs";
 
 /** The public cleaning page, which links to these forms. */
 const CLEANING_PAGE = "https://rsrsai.github.io/froyoupdate/";
@@ -78,6 +78,7 @@ legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .hint { margin: .25rem 0 0; color: var(--soft); }
 .person { display: grid; gap: .75rem; padding: 12px; border: 1px solid var(--soft); border-radius: 10px; }
 .person label { font-weight: 400; }
+.ago { display: block; color: var(--soft); font-size: .875rem; font-weight: 400; }
 .picker { margin-bottom: 1.25rem; gap: .5rem; }
 button.plain, button.remove { border: 2px solid currentColor; background: none; color: inherit; }
 .back { margin-top: 2rem; }
@@ -295,6 +296,12 @@ function weekPicker(week, today, weeks) {
 </form>`;
 }
 
+function lastCleaned(cleaning, today) {
+  if (!cleaning) return "No recent cleaning recorded";
+  const days = daysBetween(cleaning.cleanedOn, today);
+  return days === 0 ? "Cleaned today" : `Last cleaned ${days} ${days === 1 ? "day" : "days"} ago`;
+}
+
 function cleanedNote(machines, cleaned) {
   const ids = machines.map((m) => m.id).filter((id) => cleaned.includes(id));
   return ids.length ? `<p>Already cleaned: ${escape(names(machines, ids))}.</p>` : "";
@@ -302,14 +309,15 @@ function cleanedNote(machines, cleaned) {
 
 /**
  * Turns are the week's plan: a machine, and its people if they are decided. Cleaned are the ids of
- * the machines that are already cleaned that week, which are not offered.
+ * the machines that are already cleaned that week, which are not offered. Last has the latest
+ * cleaning of each machine. Filled says that the turns are a suggestion that isn't saved.
  */
-export function planPage({ machines, people, today, weeks }, week, turns, cleaned, { problem, status = 200 } = {}) {
-  const offered = machines.filter((m) => !cleaned.includes(m.id));
+export function planPage({ machines, people, today, weeks }, week, turns, { cleaned, last, filled }, { problem, status = 200 } = {}) {
+  const offered = oldestFirst(machines, last).filter((m) => !cleaned.includes(m.id));
   const rows = offered.map(({ id, name }, i) => {
     const turn = turns.find((t) => t.machine === id);
     return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
-<label class="tick" for="m${i}">${escape(name)}</label>
+<label class="tick" for="m${i}"><span>${escape(name)} <span class="ago">${lastCleaned(last[id], today)}</span></span></label>
 <fieldset class="who" data-needs="Tick who cleans ${escape(name)}."><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
   });
   return respond(
@@ -322,6 +330,7 @@ ${problemNote(problem)}
 ${cleanedNote(machines, cleaned)}
 ${offered.length ? "" : "<p>There is nothing left to plan for this week.</p>"}
 ${offered.length ? `<p>Tick the machines to clean, then who cleans each one. <a href="/people">Change or add people</a></p>
+<p>${filled ? "This is filled in from past cleanings and not saved yet. Change what you like, then save." : `<a href="/plan?week=${escape(week)}&amp;fill=1">Fill in from past cleanings</a>`}</p>
 <form method="post" action="/plan">
 <input type="hidden" name="week" value="${escape(week)}">
 <input type="hidden" name="shown" value="${escape(offered.map((m) => m.id).join(" "))}">
