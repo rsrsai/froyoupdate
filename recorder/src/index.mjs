@@ -449,6 +449,17 @@ async function handle(request, env, user) {
   return form.show(request, env, url, lists, user);
 }
 
+/**
+ * The same page at the new address, for a visit to the old one, or null. A form that is still open at
+ * the old address is saved as usual, because a redirect would lose what was filled in.
+ */
+function movedTo(request, env) {
+  const url = new URL(request.url);
+  if (!env.OLD_HOST || !env.FORMS_ADDRESS || url.hostname !== env.OLD_HOST) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  return env.FORMS_ADDRESS + url.pathname + url.search;
+}
+
 export default {
   /** Runs every night. See wrangler.toml. */
   async scheduled(_event, env) {
@@ -456,6 +467,8 @@ export default {
   },
 
   async fetch(request, env) {
+    const moved = movedTo(request, env);
+    if (moved) return new Response(null, { status: 302, headers: { Location: moved, "Cache-Control": "no-store" } });
     let user = null;
     try {
       user = await signedIn(request, env);

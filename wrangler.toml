@@ -15,6 +15,9 @@ crons = ["5 5 * * *"]
 [vars]
 REPO = "rsrsai/froyoupdate"
 BRANCH = "main"
+# Where the forms are, and the address they had before, which leads there.
+FORMS_ADDRESS = "https://forms.froyocrew.com"
+OLD_HOST = "froyo-recorder.rsrs100619.workers.dev"
 # Which Cloudflare Access application signs people in. Neither value is secret.
 #   ACCESS_TEAM  such as "https://<team name>.cloudflareaccess.com", without a slash at the end
 #   ACCESS_AUD   the application's "Application Audience (AUD) Tag"

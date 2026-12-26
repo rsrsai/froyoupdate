@@ -66,8 +66,11 @@ The domain's DNS records are in Cloudflare. The ones for `froyocrew.com` and `ww
 `rsrsai.github.io` and stay **DNS only**, so that GitHub can renew the certificate.
 
 A new address for the forms must first be added as a public hostname to the application under
-**Turn on sign-in**. Without that, every page there says "Sign-in needed". The old
-`workers.dev` address still works.
+**Turn on sign-in**. Without that, every page there says "Sign-in needed".
+
+The old addresses lead to the new ones. GitHub does that for the main page. For the forms, the
+service does it, from `OLD_HOST` to `FORMS_ADDRESS` in `wrangler.toml`. Leave the `workers.dev`
+address on and in the sign-in application, or saved links to it stop working.
 
 ## Turn on sign-in
 
