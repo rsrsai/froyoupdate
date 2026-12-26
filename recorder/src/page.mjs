@@ -78,7 +78,7 @@ legend { padding: 0; margin-bottom: .25rem; font-weight: 700; }
 .hint { margin: .25rem 0 0; color: var(--soft); }
 .person { display: grid; gap: .75rem; padding: 12px; border: 1px solid var(--soft); border-radius: 10px; }
 .person label { font-weight: 400; }
-.ago { display: block; color: var(--soft); font-size: .875rem; font-weight: 400; }
+.age { display: inline-block; margin-left: .25rem; padding: 1px 9px; border-radius: 10px; background: var(--ink); color: var(--bg); font-size: .8125rem; }
 .picker { margin-bottom: 1.25rem; gap: .5rem; }
 button.plain, button.remove { border: 2px solid currentColor; background: none; color: inherit; }
 .back { margin-top: 2rem; }
@@ -192,14 +192,16 @@ function cleaningFields({ machines, people, today, timezone }, values, oldest, {
 <p class="hint">Tap a time to fill in the current time.${needTimes ? "" : " This cleaning was saved without times, so you can leave both empty."}</p></div>`;
 }
 
+/** Lists has the latest cleaning of each machine as last. The choices say how long ago that was. */
 export function formPage(lists, values, { problem, status = 200 } = {}) {
+  const machines = lists.machines.map(({ id, name }) => ({ id, name: `${name} (${lastCleaned(lists.last[id], lists.today)})` }));
   return respond(
     "/",
     status,
     "Record a cleaning",
     `${problemNote(problem)}
 <form method="post" action="/">
-${cleaningFields(lists, values, oldestCleaning(lists.today))}
+${cleaningFields({ ...lists, machines }, values, oldestCleaning(lists.today))}
 <button>Save</button>
 </form>`,
   );
@@ -297,9 +299,9 @@ function weekPicker(week, today, weeks) {
 }
 
 function lastCleaned(cleaning, today) {
-  if (!cleaning) return "No recent cleaning recorded";
+  if (!cleaning) return "No cleaning recorded";
   const days = daysBetween(cleaning.cleanedOn, today);
-  return days === 0 ? "Cleaned today" : `Last cleaned ${days} ${days === 1 ? "day" : "days"} ago`;
+  return days === 0 ? "Cleaned today" : `Cleaned ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
 function cleanedNote(machines, cleaned) {
@@ -317,7 +319,7 @@ export function planPage({ machines, people, today, weeks }, week, turns, { clea
   const rows = offered.map(({ id, name }, i) => {
     const turn = turns.find((t) => t.machine === id);
     return `<div class="machine"><input type="checkbox" id="m${i}" name="machine" value="${escape(id)}"${turn ? " checked" : ""}>
-<label class="tick" for="m${i}"><span>${escape(name)} <span class="ago">${lastCleaned(last[id], today)}</span></span></label>
+<label class="tick" for="m${i}"><span>${escape(name)} <span class="age">${lastCleaned(last[id], today)}</span></span></label>
 <fieldset class="who" data-needs="Tick who cleans ${escape(name)}."><legend>Who cleans ${escape(name)}?</legend><div class="ticks">${personTicks(`who:${id}`, people, turn ? peopleOf(turn) : [])}</div></fieldset></div>`;
   });
   return respond(

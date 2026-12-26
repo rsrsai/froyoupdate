@@ -50,9 +50,9 @@ test("machines say how long ago they were cleaned, and the oldest comes first", 
   assert.deepEqual(last, { m1: "2026-12-25", m2: "2026-12-24" });
   assert.deepEqual(oldestFirst([{ machine: "m1" }, { machine: "m2" }, { machine: "m3" }], last).map((e) => e.machine), ["m3", "m2", "m1"]);
   assert.equal(agoText("2026-12-25", last.m1), "Cleaned today");
-  assert.equal(agoText("2026-12-26", last.m1), "Last cleaned 1 day ago");
-  assert.equal(agoText("2027-01-04", last.m2), "Last cleaned 11 days ago");
-  assert.equal(agoText("2026-12-26", last.m3), "No recent cleaning recorded");
+  assert.equal(agoText("2026-12-26", last.m1), "Cleaned 1 day ago");
+  assert.equal(agoText("2027-01-04", last.m2), "Cleaned 11 days ago");
+  assert.equal(agoText("2026-12-26", last.m3), "No cleaning recorded");
 });
 
 test("the record link carries what is known", () => {
