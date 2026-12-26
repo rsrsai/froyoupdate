@@ -1,6 +1,7 @@
 // Run with: node --test recorder/test/recorder.test.mjs
 
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { after, test } from "node:test";
 import recorder from "../src/index.mjs";
 import { addDays, dateIn, isRealDate, weekOf } from "../src/record.mjs";
@@ -448,6 +449,47 @@ test("the old address leads to the same page at the new one, but still saves an 
   const saved = await visit("https://old.example/", { method: "POST", body, headers: { Origin: "https://old.example" } });
   assert.equal(saved.status, 200);
   assert.equal(github.commits.length, 1);
+});
+
+test("the main page's data is read live, without a sign-in, and nothing else is", async (t) => {
+  const raw = [];
+  const publicCopy = createServer((request, response) => {
+    raw.push(request.url);
+    response.end('{"from":"public copy"}');
+  });
+  await new Promise((resolve) => publicCopy.listen(0, "127.0.0.1", resolve));
+  t.after(() => publicCopy.close());
+  const kept = new Map();
+  globalThis.caches = {
+    default: {
+      match: async (key) => kept.get(key)?.clone(),
+      put: async (key, response) => void kept.set(key, response),
+      delete: async (key) => kept.delete(key),
+    },
+  };
+  t.after(() => delete globalThis.caches);
+  const { env, post, github } = await setup(t, {}, {
+    PAGE_HOST: "page.example",
+    GITHUB_RAW: `http://127.0.0.1:${publicCopy.address().port}`,
+  });
+  const get = (path, init) => recorder.fetch(new Request(`https://page.example${path}`, init), env);
+
+  assert.equal((await (await get("/data/machines.json")).json()).machines.length, 2);
+  assert.equal((await get(`/${FILE}`)).status, 404);
+  assert.equal((await post()).status, 200);
+  assert.deepEqual((await (await get(`/${FILE}`)).json()).cleanings, [record("m1", "p1")], "a save shows at once");
+
+  github.files.set("data/secret.json", "{}");
+  for (const path of ["/", "/plan", "/people", "/data/secret.json", "/data/cleanings/2026-12-22.json", "/data/../wrangler.toml"]) {
+    assert.equal((await get(path)).status, 404, path);
+  }
+  assert.equal((await get("/data/people.json", { method: "POST", body: "x" })).status, 405);
+
+  kept.clear();
+  assert.deepEqual(raw, []);
+  env.GITHUB_TOKEN = "expired";
+  assert.deepEqual(await (await get("/data/people.json")).json(), { from: "public copy" });
+  assert.deepEqual(raw, ["/owner/repo/main/data/people.json"]);
 });
 
 const PLACEHOLDERS = {

@@ -18,6 +18,8 @@ BRANCH = "main"
 # Where the forms are, and the address they had before, which leads there.
 FORMS_ADDRESS = "https://forms.froyocrew.com"
 OLD_HOST = "froyo-recorder.rsrs100619.workers.dev"
+# Where the main page is. This service answers its /data/ addresses.
+PAGE_HOST = "froyocrew.com"
 # Which Cloudflare Access application signs people in. Neither value is secret.
 #   ACCESS_TEAM  such as "https://<team name>.cloudflareaccess.com", without a slash at the end
 #   ACCESS_AUD   the application's "Application Audience (AUD) Tag"
@@ -37,6 +39,12 @@ binding = "PRIVATE"
 name = "LIMITER"
 namespace_id = "1001"
 simple = { limit = 20, period = 60 }
+
+# Reads of the main page's data per visitor, per 60 seconds. Opening the page takes about 12.
+[[ratelimits]]
+name = "PUBLIC_LIMITER"
+namespace_id = "1003"
+simple = { limit = 120, period = 60 }
 
 # Cloudflare also builds a preview for each pull request. "preview" is not a real branch,
 # so a preview can never save anything to the live data.

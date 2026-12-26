@@ -5,6 +5,8 @@
 //   /people  changes the names of the people who clean, for the admin
 // It also fills in next week's plan from past cleanings, every night and after each saved cleaning.
 //
+// At the main page's address it only serves the data files, without a sign-in. See public-data.mjs.
+//
 // Cloudflare Access signs people in with an emailed code, and only lets in the emails on
 // its allow list. This service checks who they are before it shows or saves anything.
 
@@ -25,6 +27,7 @@ import {
   savedPage,
 } from "./page.mjs";
 import { changePeople, findByName } from "./people.mjs";
+import { forget, isPublicPage, publicData } from "./public-data.mjs";
 import {
   addDays,
   addToWeek,
@@ -73,7 +76,7 @@ async function save(env, path, message, change) {
     const existing = await readFile(env, path);
     const text = change(existing?.json);
     if (text === null) return;
-    if (await writeFile(env, path, { text, sha: existing?.sha, message })) return;
+    if (await writeFile(env, path, { text, sha: existing?.sha, message })) return forget(env, path);
     await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
   }
   throw new Error(`Gave up saving ${path} after ${ATTEMPTS} conflicts`);
@@ -467,6 +470,8 @@ export default {
   },
 
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (isPublicPage(env, url)) return publicData(request, env, url);
     const moved = movedTo(request, env);
     if (moved) return new Response(null, { status: 302, headers: { Location: moved, "Cache-Control": "no-store" } });
     let user = null;
