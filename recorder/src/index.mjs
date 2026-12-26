@@ -3,6 +3,8 @@
 //   /edit  lists the recorded cleanings, and corrects or removes one, for the admin
 //   /plan  sets which machines are cleaned in a week and by whom, for the admin
 //   /people  changes the names of the people who clean, for the admin
+// It also fills in next week's plan from past cleanings, every night and after each saved cleaning.
+//
 // Cloudflare Access signs people in with an emailed code, and only lets in the emails on
 // its allow list. This service checks who they are before it shows or saves anything.
 
@@ -24,17 +26,21 @@ import {
 } from "./page.mjs";
 import { changePeople, findByName } from "./people.mjs";
 import {
+  addDays,
   addToWeek,
   canPlan,
   changeInWeek,
   cleaningsIn,
   dateIn,
+  fillWeek,
   findCleaning,
   isRealDate,
   isRealTime,
+  lastCleanings,
   peopleOf,
   Rejection,
   replaceWeek,
+  suggestPlan,
   validateCleaning,
   validatePlan,
   weekOf,
@@ -151,6 +157,7 @@ async function cleaningForm(request, env, url, lists, user) {
       );
       const message = `Record cleaning of ${entry.machine} by ${entry.people.join(", ")} on ${entry.cleanedOn}`;
       await save(env, path, message, (file) => addToWeek(file, entry));
+      await tryFillNextWeek(env);
       return savedPage({ ...lists, people }, entry, { tab: "/", user });
     },
   });
@@ -168,13 +175,42 @@ function readOriginal(text) {
   return null;
 }
 
-/** The most recent weeks with cleanings, or those before a date. */
-async function editList(env, lists, before) {
-  const weeks = (await listFiles(env, "data/cleanings"))
+/** The weeks that have a file of cleanings, newest first. */
+async function recordedWeeks(env) {
+  return (await listFiles(env, "data/cleanings"))
     .map((name) => name.replace(/\.json$/, ""))
-    .filter((week) => isRealDate(week) && (!before || week < before))
+    .filter(isRealDate)
     .sort()
     .reverse();
+}
+
+/** The latest cleaning of each machine. One that isn't in the most recent weeks is missing. */
+async function readLastCleanings(env) {
+  const weeks = (await recordedWeeks(env)).slice(0, WEEKS_LISTED);
+  return lastCleanings(await Promise.all(weeks.map(async (week) => (await readFile(env, weekFile(week)))?.json)));
+}
+
+/** Fills in next week's plan from past cleanings, or updates it, unless someone chose it by hand. */
+async function fillNextWeek(env) {
+  const [lists, last] = await Promise.all([loadLists(env), readLastCleanings(env)]);
+  const week = addDays(weekOf(lists.today), 7);
+  await save(env, "data/schedule.json", `Fill in the week of ${week} from past cleanings`, (file) =>
+    fillWeek(file, week, lists, last),
+  );
+}
+
+/** For after a cleaning is saved. That one counts as saved even if this fails, and it runs every night too. */
+async function tryFillNextWeek(env) {
+  try {
+    await fillNextWeek(env);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+/** The most recent weeks with cleanings, or those before a date. */
+async function editList(env, lists, before) {
+  const weeks = (await recordedWeeks(env)).filter((week) => !before || week < before);
   const shown = await Promise.all(
     weeks
       .slice(0, WEEKS_LISTED)
@@ -214,6 +250,7 @@ async function editForm(request, env, url, lists, user) {
     attempt: async () => {
       if (field("action") === "remove") {
         await save(env, weekFile(week), `Remove ${about}`, (file) => changeInWeek(file, week, original, null));
+        await tryFillNextWeek(env);
         return removedPage(lists, original);
       }
       const checked = signed(validateCleaning(form, lists, original), user);
@@ -233,6 +270,7 @@ async function editForm(request, env, url, lists, user) {
         await save(env, weekFile(newWeek), `Move ${about} to ${entry.cleanedOn}`, (file) => addToWeek(file, entry));
         await save(env, weekFile(week), `Remove moved ${about}`, (file) => changeInWeek(file, week, original, null));
       }
+      await tryFillNextWeek(env);
       return savedPage({ ...lists, people }, entry, { tab: "/edit", user });
     },
   });
@@ -251,7 +289,10 @@ async function planForm(request, env, url, lists) {
     if (!canPlan(week, lists.today)) {
       return messagePage("/plan", 400, "Can't plan that week", "Only this week and the year ahead can be planned.");
     }
-    return planPage(lists, week, lists.weeks[week] ?? [], await cleanedIn(env, week, lists.today));
+    const [cleaned, last] = await Promise.all([cleanedIn(env, week, lists.today), readLastCleanings(env)]);
+    const filled = url.searchParams.has("fill");
+    const turns = filled ? suggestPlan(lists.weeks, week, lists, last, cleaned) : (lists.weeks[week] ?? []);
+    return planPage(lists, week, turns, { cleaned, last, filled });
   }
 
   const data = await request.formData();
@@ -261,9 +302,9 @@ async function planForm(request, env, url, lists) {
   const shown = field("shown").split(" ").filter(Boolean);
   const ticked = data.getAll("machine").map(String);
   const turns = [...new Set(ticked)].map((machine) => ({ machine, people: data.getAll(`who:${machine}`).map(String) }));
-  const cleaned = await cleanedIn(env, week, lists.today);
+  const [cleaned, last] = await Promise.all([cleanedIn(env, week, lists.today), readLastCleanings(env)]);
   return submit({
-    again: (problem) => planPage(lists, week, turns, cleaned, problem),
+    again: (problem) => planPage(lists, week, turns, { cleaned, last }, problem),
     attempt: async () => {
       if (!shown.length || ticked.some((id) => !shown.includes(id))) {
         throw new Rejection("This form is out of date. Open the plan again from the cleaning page.");
@@ -409,6 +450,11 @@ async function handle(request, env, user) {
 }
 
 export default {
+  /** Runs every night. See wrangler.toml. */
+  async scheduled(_event, env) {
+    await fillNextWeek(env);
+  },
+
   async fetch(request, env) {
     let user = null;
     try {

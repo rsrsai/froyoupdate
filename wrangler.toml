@@ -7,6 +7,11 @@ compatibility_date = "2026-12-01"
 # values added in Cloudflare as plain text. Ones added as secrets are always kept.
 keep_vars = true
 
+# Every night, the service fills in next week's plan. The time is in UTC: just after midnight in
+# New York in winter, and an hour later in summer.
+[triggers]
+crons = ["5 5 * * *"]
+
 [vars]
 REPO = "rsrsai/froyoupdate"
 BRANCH = "main"

@@ -7,7 +7,7 @@ import vm from "node:vm";
 // The rules are a script inside the page, so take them out and run them here.
 const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const [, rules] = page.match(/<script id="rules">([\s\S]*?)<\/script>/);
-const { addDays, editLink, mondayOf, peopleLink, planLink, recordLink, timesOf, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, editLink, mondayOf, peopleLink, planLink, recordLink, timesOf, todayIn, weekEntries })`);
+const { addDays, agoText, editLink, lastCleanedDates, mondayOf, oldestFirst, peopleLink, planLink, recordLink, timesOf, todayIn, weekEntries } = vm.runInThisContext(`${rules}; ({ addDays, agoText, editLink, lastCleanedDates, mondayOf, oldestFirst, peopleLink, planLink, recordLink, timesOf, todayIn, weekEntries })`);
 
 test("a week runs Monday to Sunday, across a new year", () => {
   assert.equal(mondayOf("2026-12-21"), "2026-12-21");
@@ -41,6 +41,18 @@ test("times show as far as they were recorded", () => {
   assert.equal(timesOf({ startedAt: "14:05" }, show), "From <14:05>");
   assert.equal(timesOf({ endedAt: "14:30" }, show), "Until <14:30>");
   assert.equal(timesOf({}, show), "");
+});
+
+test("machines say how long ago they were cleaned, and the oldest comes first", () => {
+  const last = lastCleanedDates([
+    { machine: "m1", cleanedOn: "2026-12-25" }, { machine: "m2", cleanedOn: "2026-12-24" }, { machine: "m1", cleanedOn: "2026-12-18" },
+  ]);
+  assert.deepEqual(last, { m1: "2026-12-25", m2: "2026-12-24" });
+  assert.deepEqual(oldestFirst([{ machine: "m1" }, { machine: "m2" }, { machine: "m3" }], last).map((e) => e.machine), ["m3", "m2", "m1"]);
+  assert.equal(agoText("2026-12-25", last.m1), "Cleaned today");
+  assert.equal(agoText("2026-12-26", last.m1), "Last cleaned 1 day ago");
+  assert.equal(agoText("2027-01-04", last.m2), "Last cleaned 11 days ago");
+  assert.equal(agoText("2026-12-26", last.m3), "No recent cleaning recorded");
 });
 
 test("the record link carries what is known", () => {

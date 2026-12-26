@@ -89,6 +89,7 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
       ),
     people: (fields = {}, who = {}) =>
       send({ ...who, method: "POST", body: new URLSearchParams(fields) }, "people"),
+    fill: () => recorder.scheduled({}, env),
     names: () => JSON.parse(github.state.files.get("data/people.json")),
     schedule: () => JSON.parse(github.state.files.get("data/schedule.json")),
     saved: () => JSON.parse(github.state.files.get(FILE)),
@@ -339,6 +340,69 @@ test("machines already cleaned that week are not offered, and keep their plan", 
   await post({ machine: "m2" });
   const done = (await open(`plan?week=${week}`)).html;
   assert.ok(done.includes("nothing left to plan") && !done.includes("Save plan"));
+});
+
+test("next week fills itself in, cleaned longest ago first, until someone changes it", async (t) => {
+  const week = weekOf(TODAY);
+  const ago = (days) => addDays(week, -days);
+  const file = (day, ...cleanings) => [`data/cleanings/${weekOf(day)}.json`, JSON.stringify({ week: weekOf(day), cleanings })];
+  const { github, schedule, post, plan, open, edit, saved, fill } = await setup(t, Object.fromEntries([
+    ["data/machines.json", JSON.stringify({ machines: ["m1", "m2", "m3", "m4"].map((id) => ({ id, name: id })) })],
+    ["data/people.json", JSON.stringify({ people: [{ id: "p1", name: "A" }, { id: "p2", name: "B" }, { id: "p3", name: "C", hidden: true }] })],
+    ["data/schedule.json", JSON.stringify({ timezone: "UTC", weeks: { [week]: ["m1", "m4", "m2"].map((machine) => ({ machine, people: ["p1"] })), [NEXT]: [] } })],
+    file(ago(7), untimed("m1", "p2", ago(7)), untimed("m2", ["p2", "p3"], ago(6))),
+    file(ago(14), untimed("m1", "p1", ago(14)), untimed("m3", "p3", ago(14))),
+  ]));
+  await fill();
+  // Three machines like this week. m4 was never cleaned, so it goes to those planned for it. p3 has left.
+  const filled = [{ machine: "m4", people: ["p1"] }, { machine: "m3" }, { machine: "m1", people: ["p2"] }];
+  assert.deepEqual(schedule().weeks[NEXT], filled);
+  assert.deepEqual(schedule().chosenBy, { [NEXT]: "auto" });
+  const commits = github.commits.length;
+  await fill();
+  assert.equal(github.commits.length, commits, "nothing new to fill in");
+
+  await post({ machine: "m4", person: "p2" });
+  assert.deepEqual(schedule().weeks[NEXT].map((turn) => turn.machine), ["m3", "m1", "m2"], "updated after a cleaning");
+  const { html } = await open(`plan?week=${NEXT}`);
+  assert.deepEqual([...html.matchAll(/name="machine" value="(m\d)"/g)].map((m) => m[1]), ["m3", "m1", "m2", "m4"]);
+  assert.match(html, /Last cleaned \d+ days ago/);
+  assert.match(html, /Cleaned today/);
+
+  const shown = "m1 m2 m3 m4";
+  assert.equal((await plan({ shown, machine: "m2", "who:m2": "p1" })).status, 200);
+  assert.equal(schedule().chosenBy, undefined);
+  await edit(saved().cleanings[0], { action: "remove" });
+  await fill();
+  assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m2", people: ["p1"] }], "a plan chosen by hand stays");
+  await plan({ shown, machine: [] });
+  await fill();
+  assert.deepEqual(schedule().weeks[NEXT], [], "a cleared week stays empty");
+
+  const before = github.commits.length;
+  const suggested = (await open(`plan?week=${NEXT}&fill=1`)).html;
+  assert.match(suggested, /not saved yet/);
+  assert.match(suggested, /value="m4" checked/);
+  assert.equal(github.commits.length, before);
+});
+
+test("saving an automatic plan unchanged keeps it from changing later", async (t) => {
+  const { plan, schedule, fill } = await setup(t, {
+    "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: { [weekOf(TODAY)]: [{ machine: "m1", people: ["p1"] }] } }),
+  });
+  await fill();
+  assert.equal(schedule().chosenBy[NEXT], "auto");
+  await plan();
+  assert.deepEqual(schedule().weeks[NEXT], [{ machine: "m1", people: ["p1"] }]);
+  assert.equal(schedule().chosenBy, undefined);
+});
+
+test("a cleaning is saved even if next week can't be filled in", async (t) => {
+  const { post, saved } = await setup(t, {
+    "data/schedule.json": JSON.stringify({ timezone: "UTC", weeks: {} }), "data/cleanings/2020-01-06.json": "broken",
+  });
+  assert.match((await post()).html, /<h1>Saved/);
+  assert.equal(saved().cleanings.length, 1);
 });
 
 test("refuses bad plans", async (t) => {

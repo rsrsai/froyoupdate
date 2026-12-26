@@ -201,16 +201,69 @@ export function withUnshown(current, turns, shown, machines) {
   return [...current.filter((turn) => !shown.includes(turn.machine)), ...turns].sort((a, b) => place(a) - place(b));
 }
 
+/** The latest cleaning of each machine, by the machine's id, from the files of some weeks. */
+export function lastCleanings(files) {
+  const last = {};
+  for (const cleaning of files.flatMap(cleaningsIn)) {
+    if (!last[cleaning.machine] || cleaning.cleanedOn > last[cleaning.machine].cleanedOn) last[cleaning.machine] = cleaning;
+  }
+  return last;
+}
+
+/** The machines, starting with those without a cleaning and then the one cleaned longest ago. */
+export function oldestFirst(machines, last) {
+  const day = ({ id }) => last[id]?.cleanedOn ?? "";
+  return machines.toSorted((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : 0));
+}
+
+export function daysBetween(from, to) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
+/**
+ * A plan for a week from the weeks before it: as many machines as the latest planned week had,
+ * the ones cleaned longest ago first. Each goes to the people who cleaned it last, or else to
+ * those last planned for it. Machines already cleaned that week count, but are left out.
+ */
+export function suggestPlan(weeks, week, { machines, people }, last, cleaned = []) {
+  const earlier = Object.keys(weeks).filter((w) => w < week && weeks[w].length).sort().reverse();
+  const count = earlier.length ? weeks[earlier[0]].length : machines.length;
+  const offered = people.filter((p) => !p.hidden).map((p) => p.id);
+  const peopleFor = (id) =>
+    [last[id], ...earlier.map((w) => weeks[w].find((turn) => turn.machine === id))]
+      .map((entry) => (entry ? peopleOf(entry).filter((person) => offered.includes(person)) : []))
+      .find((ids) => ids.length);
+  return oldestFirst(machines, last)
+    .filter(({ id }) => !cleaned.includes(id))
+    .slice(0, Math.max(0, count - cleaned.length))
+    .map(({ id }) => ({ machine: id, ...(peopleFor(id) && { people: peopleFor(id) }) }));
+}
+
+/** Who chose a week's plan: "auto", "hand", or null if there is none. A week cleared by hand stays empty. */
+function chosenBy(schedule, week) {
+  return schedule.chosenBy?.[week] ?? (schedule.weeks?.[week]?.length ? "hand" : null);
+}
+
+/** Like replaceWeek, with the suggested plan. Null as well if someone chose that week's plan by hand. */
+export function fillWeek(schedule, week, lists, last) {
+  if (chosenBy(schedule, week) === "hand") return null;
+  return replaceWeek(schedule, week, suggestPlan(schedule.weeks ?? {}, week, lists, last), "auto");
+}
+
 /** The new contents of data/schedule.json with one week replaced, or null if nothing changes. */
-export function replaceWeek(schedule, week, turns) {
+export function replaceWeek(schedule, week, turns, by = "hand") {
   const current = schedule.weeks?.[week];
-  if (current?.length === turns.length && current.every((turn, i) => sameEntry(turn, turns[i]))) return null;
+  const same = current?.length === turns.length && current.every((turn, i) => sameEntry(turn, turns[i]));
+  if (same && (chosenBy(schedule, week) ?? by) === by) return null;
+  // Only what the plan itself doesn't tell is written down. See chosenBy.
+  const { [week]: _, ...marks } = schedule.chosenBy ?? {};
+  if (by === "auto" || !turns.length) marks[week] = by;
   const weeks = Object.entries({ ...schedule.weeks, [week]: turns }).sort(([a], [b]) => (a < b ? -1 : 1));
   const weekLines = weeks.map(([key, list]) => {
     const body = list.length ? `[\n${list.map((turn) => `      ${inline(turn)}`).join(",\n")}\n    ]` : "[]";
     return `    ${JSON.stringify(key)}: ${body}`;
   });
-  const fields = Object.entries({ ...schedule, weeks }).map(([key, value]) =>
+  const fields = Object.entries({ ...schedule, weeks, chosenBy: marks }).filter(([key]) => key !== "chosenBy" || Object.keys(marks).length).map(([key, value]) =>
     key === "weeks" ? `  "weeks": {\n${weekLines.join(",\n")}\n  }` : `  ${JSON.stringify(key)}: ${JSON.stringify(value)}`,
   );
   return `{\n${fields.join(",\n")}\n}\n`;

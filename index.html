@@ -53,6 +53,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 #days .today { box-shadow: inset 0 4px var(--mango); background: light-dark(#fff6df, #3a1c29); }
 .cleaned { display: grid; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: light-dark(#fbe3eb, #5a1f38); }
 .detail { font-size: .875rem; }
+.turns .detail { display: block; }
 .done::before { content: "✓ "; font-weight: 700; }
 .button, button { display: inline-flex; align-items: center; min-height: 48px; padding: 8px 22px; border: 0; border-radius: 24px; background: var(--mango); color: #2b1019; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
 .button:hover, button:hover { background: #ffd978; }
@@ -191,6 +192,25 @@ function timesOf({ startedAt, endedAt }, show) {
   return endedAt ? `Until ${show(endedAt)}` : "";
 }
 
+// The date of each machine's latest cleaning, by the machine's id.
+function lastCleanedDates(cleanings) {
+  const last = {};
+  for (const { machine, cleanedOn } of cleanings) if (!(last[machine] > cleanedOn)) last[machine] = cleanedOn;
+  return last;
+}
+
+function agoText(today, date) {
+  if (!date) return "No recent cleaning recorded";
+  const days = Math.round((toMs(today) - toMs(date)) / DAY);
+  return days === 0 ? "Cleaned today" : `Last cleaned ${days} ${days === 1 ? "day" : "days"} ago`;
+}
+
+// Puts machines without a cleaning first, then the one cleaned longest ago.
+function oldestFirst(entries, last) {
+  const day = ({ machine }) => last[machine] ?? "";
+  return [...entries].sort((a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : 0));
+}
+
 // Joins what was planned for a week with what was cleaned. Each machine appears
 // once per cleaning; a planned machine with no record has cleaning: null.
 function weekEntries(turns, cleanings) {
@@ -326,7 +346,8 @@ function renderCalendar() {
   const record = state.records.get(week);
   const turns = turnsFor(week);
   const entries = weekEntries(turns, record?.cleanings ?? []);
-  const waiting = entries.filter(({ cleaning }) => !cleaning);
+  const last = lastDates();
+  const waiting = oldestFirst(entries.filter(({ cleaning }) => !cleaning), last);
 
   $("calendar-title").textContent = calendarTitle(week);
   $("calendar-range").textContent = weekRange(week);
@@ -341,7 +362,7 @@ function renderCalendar() {
   else if (!waiting.length) heading = "Every planned machine is cleaned";
   $("waiting-title").textContent = heading;
   $("waiting").replaceChildren(...(record?.error ? [] : waiting).map((entry) =>
-    el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: planNames(entry.people) }), ...markButton(entry, week))));
+    el("li", {}, el("strong", { textContent: machineName(entry.machine) }), el("span", { textContent: planNames(entry.people) }), el("span", { className: "detail", textContent: agoText(today, last[entry.machine]) }), ...markButton(entry, week))));
   $("calendar-plan").replaceChildren(...(week < state.week ? [] : planLinks(week, turns.length ? "Change the plan" : "Plan the week", "plain")),
     ...(RECORDER_URL ? [link(peopleLink(RECORDER_URL), "Change people", "plain")] : []));
 
@@ -372,17 +393,24 @@ async function showWeek(week) {
   renderCalendar();
 }
 
-function turnList(turns) {
+const lastDates = () => lastCleanedDates([...state.records.values()].flatMap((record) => record?.cleanings ?? []));
+
+// With the dates of the last cleanings, each machine also says how long ago that was.
+function turnList(turns, last) {
   if (!turns.length) return el("p", { className: "undecided", textContent: "Not decided yet" });
   return el("ul", { className: "turns" }, ...turns.map((turn) =>
-    el("li", {}, el("strong", { textContent: machineName(turn.machine) }), ` ${planNames(peopleOf(turn))}`)));
+    el("li", {}, el("strong", { textContent: machineName(turn.machine) }), ` ${planNames(peopleOf(turn))}`,
+      ...(last ? [el("span", { className: "detail", textContent: agoText(state.today, last[turn.machine]) })] : []))));
 }
 
 function renderNextWeek() {
   const next = addDays(state.week, 7);
-  const turns = turnsFor(next);
+  const last = lastDates();
+  const turns = oldestFirst(turnsFor(next), last);
   $("next-range").textContent = weekRange(next);
-  $("next-turns").replaceChildren(turnList(turns), ...planLinks(next, turns.length ? "Change next week’s plan" : "Plan next week", "plain"));
+  $("next-turns").replaceChildren(turnList(turns, last),
+    ...(state.schedule.chosenBy?.[next] === "auto" ? [el("p", { textContent: "Filled in automatically from past cleanings." })] : []),
+    ...planLinks(next, turns.length ? "Change next week’s plan" : "Plan next week", "plain"));
 }
 
 function renderAhead() {
