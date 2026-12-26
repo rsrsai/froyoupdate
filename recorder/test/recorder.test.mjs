@@ -52,6 +52,7 @@ async function setup(t, extraFiles = {}, extraEnv = {}) {
     return { status: response.status, html: await response.text() };
   };
   return {
+    env,
     github: github.state,
     open: (query, who = {}) => send(who, query),
     post: (fields = {}, who = {}) =>
@@ -429,6 +430,24 @@ test("every page leads back to the cleaning page", async (t) => {
   const { open, post, plan } = await setup(t);
   const pages = [await open(""), await open("plan"), await post(), await plan(), await post({}, { as: null }), await open("nothing")];
   for (const { html } of pages) assert.match(html, /<a href="https:\/\/froyocrew\.com\/">/);
+});
+
+test("the old address leads to the same page at the new one, but still saves an open form", async (t) => {
+  const { env, github } = await setup(t, {}, { OLD_HOST: "old.example", FORMS_ADDRESS: SITE });
+  const visit = async (address, init = {}) => {
+    const headers = { "Cf-Access-Jwt-Assertion": await access.token(ADMIN), ...init.headers };
+    return recorder.fetch(new Request(address, { ...init, headers }), env);
+  };
+  const moved = await visit("https://old.example/plan?week=2026-12-28");
+  assert.equal(moved.status, 302);
+  assert.equal(moved.headers.get("Location"), `${SITE}/plan?week=2026-12-28`);
+  assert.equal((await visit("https://old.example//evil.example")).headers.get("Location"), `${SITE}//evil.example`);
+  assert.equal((await visit(`${SITE}/plan`)).status, 200);
+
+  const body = encode({ machine: "m1", person: "p1", cleaned_on: TODAY, started_at: "09:00", ended_at: "09:30" });
+  const saved = await visit("https://old.example/", { method: "POST", body, headers: { Origin: "https://old.example" } });
+  assert.equal(saved.status, 200);
+  assert.equal(github.commits.length, 1);
 });
 
 const PLACEHOLDERS = {
