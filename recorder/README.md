@@ -47,8 +47,8 @@ is done in the browser, once this folder and the data files are on `main`.
 When the token expires, saving stops until you make a new one and replace
 `GITHUB_TOKEN` in the same place.
 
-Cloudflare rebuilds the service whenever `main` changes, which includes every saved
-record. To rebuild only when the service itself changes, set its
+Saving a cleaning or a plan changes `main` too, and would deploy the service again each time. To
+deploy only when the service itself changes, set its
 [build watch path](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/)
 to `recorder/*, wrangler.toml`.
 
@@ -62,11 +62,17 @@ If you prefer a terminal, run `npx wrangler@4 deploy` at the top of the reposito
 | `froyocrew.com` | The main page | Cloudflare, the `froyo-page` service's **Domains** tab |
 | `forms.froyocrew.com` | These forms | Cloudflare, the `froyo-recorder` service's **Domains** tab |
 
-The main page has its own service, so that it stays up if the forms break. Its settings are in
-`page/wrangler.toml`, and its deploy command is `npx wrangler deploy -c page/wrangler.toml`.
-`.assetsignore` lists what it publishes: only `index.html` and `data/`. Cloudflare deploys it again
-whenever `main` changes. GitHub Pages stays on, with `froyocrew.com` as its custom domain, only
-so that the old `github.io` address leads here.
+The main page has its own service, `froyo-page`. Its settings are in `page/wrangler.toml`, its
+deploy command is `npx wrangler deploy -c page/wrangler.toml`, and its build watch path is
+`index.html, page/*, .assetsignore`. `.assetsignore` lists what it publishes.
+
+The data is not part of that. Two routes, `froyocrew.com/data/*` and `www.froyocrew.com/data/*`,
+send those addresses to `froyo-recorder`, which reads the files from this repository. A save
+therefore shows on the page within about 20 seconds, without deploying anything. The copy of `data/`
+that `froyo-page` publishes is only as new as its last deploy, and is not shown while the routes exist.
+
+GitHub Pages stays on, with `froyocrew.com` as its custom domain, only so that the old `github.io`
+address leads here.
 
 A new address for the forms must first be added as a public hostname to the application under
 **Turn on sign-in**. Without that, every page there says "Sign-in needed".
