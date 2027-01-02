@@ -3,6 +3,7 @@
   "cleanings": [
     { "machine": "machine-3", "people": ["person-3"], "cleanedOn": "2026-12-29", "startedAt": "08:10", "endedAt": "10:10", "updatedBy": "person-3" },
     { "machine": "machine-5", "people": ["person-4"], "cleanedOn": "2027-01-01", "startedAt": "09:01", "endedAt": "11:01", "updatedBy": "person-4" },
-    { "machine": "machine-7", "people": ["person-1"], "cleanedOn": "2027-01-01", "startedAt": "09:45", "endedAt": "12:45" }
+    { "machine": "machine-7", "people": ["person-1"], "cleanedOn": "2027-01-01", "startedAt": "09:45", "endedAt": "12:45" },
+    { "machine": "machine-4", "people": ["person-4"], "cleanedOn": "2027-01-02", "startedAt": "07:30", "endedAt": "09:35", "updatedBy": "person-4" }
   ]
 }
